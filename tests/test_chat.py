@@ -128,3 +128,9 @@ async def test_chat_rejects_untrusted_origin(user_client: AsyncClient) -> None:
 async def test_chat_requires_login(client: AsyncClient) -> None:
     r = await client.post(URL, json={"message": "Hi"})
     assert r.status_code == 401
+
+
+async def test_legacy_timezone_name(user_client: AsyncClient, fake_llm: list[list[Any]]) -> None:
+    # Browsers in India report "Asia/Calcutta" (old alias); the tzdata package must resolve it
+    r = await user_client.post(URL, json={"message": "Hi", "timezone": "Asia/Calcutta"})
+    assert r.status_code == 200
