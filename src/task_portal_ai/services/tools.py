@@ -11,7 +11,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from task_portal_ai.services import portal
+from task_portal_ai.db.database import AsyncSessionLocal
+from task_portal_ai.services import embeddings, indexing, portal
 from task_portal_ai.services.llm import ToolSpec
 from task_portal_ai.services.redact import redact
 
@@ -177,10 +178,26 @@ async def get_task(token: str, data: dict[str, Any]) -> Any:
     }
 
 
+SEARCH_LIMIT_MAX = 10
+
+
+async def search_tasks(token: str, data: dict[str, Any]) -> Any:
+    query = str(data.get("query") or "").strip()
+    if not query:
+        raise ToolInputError("query is empty")
+    limit = min(int(data.get("limit") or 6), SEARCH_LIMIT_MAX)
+    # Live from Node, so someone removed from a team stops seeing its tasks at once
+    team_ids = [t["id"] for t in (await portal.request(token, "GET", "/teams"))["data"]]
+    async with AsyncSessionLocal() as db:
+        results = await indexing.search(db, team_ids, query, limit)
+    return {"results": results}
+
+
 READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workspace": get_workspace,
     "list_tasks": list_tasks,
     "get_task": get_task,
+    "search_tasks": search_tasks,
 }
 
 
@@ -328,6 +345,21 @@ TOOLS: list[ToolSpec] = [
             "additionalProperties": False,
         },
     ),
+    ToolSpec(
+        name="search_tasks",
+        description="Search the user's teams' tasks by meaning: titles, descriptions, comments "
+        "and attachment names. Use for 'what did we decide about X', 'any task about Y', "
+        "'who worked on Z'. Results can be a few seconds old; use get_task for current details.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for, in plain words"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
     _write_spec(
         "create_task",
         "Create a task in a project (project_id) or directly in a team (team_id). "
@@ -397,5 +429,7 @@ async def run_read_tool(token: str, name: str, data: dict[str, Any]) -> tuple[st
         return to_json(await READ_TOOLS[name](token, data)), False
     except portal.PortalError as exc:
         return f"Portal error {exc.status}: {exc.message}", True
+    except embeddings.EmbeddingError:
+        return "Search is not available right now. Use list_tasks instead.", True
     except (ToolInputError, KeyError, ValueError, TypeError) as exc:
         return f"Invalid input: {exc}", True

@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,12 +28,23 @@ class Settings(BaseSettings):
     # task-portal-api (Node). Tools call it as the logged-in user.
     portal_api_url: str = "http://localhost:4000"
     portal_timeout_seconds: float = 15
+    # Shared with Node: Node calls /index/*, we call Node's /internal/*. None = RAG off.
+    internal_api_key: SecretStr | None = None
+
+    # Voyage embeddings + rerank (search_tasks). None = RAG off.
+    voyage_api_key: SecretStr | None = None
 
     # LLM
     anthropic_api_key: SecretStr
     chat_model: str = "claude-sonnet-5-5"
     title_model: str = "claude-haiku-5-5"
     max_output_tokens: int = 4096
+
+    @field_validator("internal_api_key", "voyage_api_key", mode="before")
+    @classmethod
+    def empty_is_none(cls, value: object) -> object:
+        """`KEY=` in .env means not set."""
+        return value or None
 
 
 @lru_cache

@@ -8,6 +8,8 @@ os.environ["DATABASE_URL"] = os.environ.get(
 os.environ["ACCESS_TOKEN_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["CORS_ORIGINS"] = '["http://localhost:3000"]'
 os.environ["ANTHROPIC_API_KEY"] = "test-key"
+os.environ["INTERNAL_API_KEY"] = "test-internal-key"
+os.environ["VOYAGE_API_KEY"] = "test-voyage-key"
 
 from collections.abc import AsyncIterator, Callable  # noqa: E402
 from datetime import UTC, datetime, timedelta  # noqa: E402

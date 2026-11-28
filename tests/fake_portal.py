@@ -26,15 +26,33 @@ TASK = {
 }
 
 
+INTERNAL_KEY = "test-internal-key"
+
+
 class FakePortal:
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.fail_with: tuple[int, str] | None = None  # make every write fail
+        # What /internal/tasks/:id/full serves (tests add/remove tasks)
+        self.full_tasks: dict[int, dict[str, Any]] = {}
+
+    def internal(self, request: httpx.Request) -> httpx.Response:
+        if request.headers.get("x-internal-key") != INTERNAL_KEY:
+            return httpx.Response(401, json={"status": False, "message": "Invalid internal key"})
+        path = request.url.path
+        if path == "/internal/tasks/ids":
+            return httpx.Response(200, json={"data": sorted(self.full_tasks)})
+        task_id = int(path.split("/")[3])
+        if task_id not in self.full_tasks:
+            return httpx.Response(404, json={"status": False, "message": "Task not found"})
+        return httpx.Response(200, json={"data": self.full_tasks[task_id]})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         path, method = request.url.path, request.method
 
+        if path.startswith("/internal/"):
+            return self.internal(request)
         if not request.headers.get("authorization", "").startswith("Bearer "):
             return httpx.Response(401, json={"status": False, "message": "Unauthorized"})
         if method != "GET" and self.fail_with:
