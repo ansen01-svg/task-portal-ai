@@ -1,0 +1,34 @@
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    debug: bool = False
+    log_level: str = "INFO"
+
+    database_url: str
+
+    # Must match the Node API (task-portal-api) — we only verify its tokens, never issue them.
+    access_token_secret: SecretStr
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "task-portal"
+    jwt_audience: str = "user"
+    auth_cookie_name: str = "access_token"
+
+    cors_origins: list[str] = ["http://localhost:3000"]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]  # values come from the environment
+
+
+settings = get_settings()
