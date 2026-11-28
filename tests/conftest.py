@@ -7,6 +7,7 @@ os.environ["DATABASE_URL"] = os.environ.get(
 )
 os.environ["ACCESS_TOKEN_SECRET"] = "test-secret-at-least-32-bytes-long!!"
 os.environ["CORS_ORIGINS"] = '["http://localhost:3000"]'
+os.environ["ANTHROPIC_API_KEY"] = "test-key"
 
 from collections.abc import AsyncIterator, Callable  # noqa: E402
 from datetime import UTC, datetime, timedelta  # noqa: E402
@@ -79,3 +80,29 @@ async def client() -> AsyncIterator[AsyncClient]:
         transport=ASGITransport(app=app), base_url="http://test", headers={"Origin": ORIGIN}
     ) as c:
         yield c
+
+
+MakeClient = Callable[[int], AsyncClient]
+
+
+@pytest.fixture
+async def make_client(make_token: MakeToken) -> AsyncIterator[MakeClient]:
+    """A client logged in as the given portal user id (own cookie jar per client)."""
+    clients: list[AsyncClient] = []
+
+    def _make(user_id: int) -> AsyncClient:
+        c = AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test", headers={"Origin": ORIGIN}
+        )
+        c.cookies.set("access_token", make_token(user_id=user_id))
+        clients.append(c)
+        return c
+
+    yield _make
+    for c in clients:
+        await c.aclose()
+
+
+@pytest.fixture
+def user_client(make_client: MakeClient) -> AsyncClient:
+    return make_client(1)

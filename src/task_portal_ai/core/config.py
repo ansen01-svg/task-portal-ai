@@ -25,6 +25,12 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # LLM
+    anthropic_api_key: SecretStr
+    chat_model: str = "claude-sonnet-5-5"
+    title_model: str = "claude-haiku-5-5"
+    max_output_tokens: int = 4096
+
 
 @lru_cache
 def get_settings() -> Settings:
