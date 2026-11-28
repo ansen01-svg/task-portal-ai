@@ -25,6 +25,10 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # task-portal-api (Node). Tools call it as the logged-in user.
+    portal_api_url: str = "http://localhost:4000"
+    portal_timeout_seconds: float = 15
+
     # LLM
     anthropic_api_key: SecretStr
     chat_model: str = "claude-sonnet-5-5"

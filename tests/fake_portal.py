@@ -1,0 +1,77 @@
+"""A tiny fake of task-portal-api (Node) for tests, served through httpx.MockTransport."""
+
+import json
+from typing import Any
+
+import httpx
+
+TASK = {
+    "id": 7,
+    "task_code": "CRRMS-42",
+    "title": "Fix renewal fee",
+    "team_id": 1,
+    "project_name": "CRRMS",
+    "status_name": "In Progress",
+    "status_category": 2,
+    "type_name": "Task",
+    "priority": 3,
+    "assignee_id": 1,
+    "assignee_name": "Ansen",
+    "due_date": "2026-11-20",
+    "is_overdue": 1,
+    "parent_id": None,
+    "description": "Call Ravi on 9876543210 or mail ravi@example.com",
+    "creator_name": "Lead",
+    "created_at": "2026-11-01T10:00:00Z",
+}
+
+
+class FakePortal:
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.fail_with: tuple[int, str] | None = None  # make every write fail
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path, method = request.url.path, request.method
+
+        if not request.headers.get("authorization", "").startswith("Bearer "):
+            return httpx.Response(401, json={"status": False, "message": "Unauthorized"})
+        if method != "GET" and self.fail_with:
+            status, message = self.fail_with
+            return httpx.Response(status, json={"status": False, "message": message})
+
+        routes: dict[tuple[str, str], Any] = {
+            ("GET", "/teams"): {"data": [{"id": 1, "name": "Dev"}]},
+            ("GET", "/projects"): {
+                "data": [{"id": 3, "team_id": 1, "code": "CRRMS", "name": "CRRMS"}]
+            },
+            ("GET", "/teams/1/members"): {
+                "data": [{"user_id": 1, "name": "Ansen", "role": 1, "phone": "9876543210"}]
+            },
+            ("GET", "/teams/1/task-statuses"): {
+                "data": [{"id": 11, "name": "Done", "category": 3, "is_active": True}]
+            },
+            ("GET", "/teams/1/task-types"): {"data": [{"id": 5, "name": "Task", "is_active": 1}]},
+            ("GET", "/tasks"): {"data": [TASK], "pagination": {"total": 1}},
+            ("GET", "/tasks/my"): {"data": [TASK], "pagination": {"total": 1}},
+            ("GET", "/tasks/7"): {"data": TASK},
+            ("GET", "/tasks/7/comments"): {
+                "data": [{"user_name": "Lead", "comment": "Any update?", "created_at": "x"}]
+            },
+            ("POST", "/tasks"): {"status": True, "data": {"id": 8, "task_code": "CRRMS-43"}},
+            ("PATCH", "/tasks/7/status"): {"status": True},
+            ("PATCH", "/tasks/7/assign"): {"status": True},
+            ("POST", "/tasks/7/comments"): {"status": True, "data": {"id": 1}},
+        }
+        body = routes.get((method, path))
+        if body is None:
+            return httpx.Response(404, json={"status": False, "message": "Not found"})
+        return httpx.Response(200, json=body)
+
+    def last(self, method: str, path: str) -> httpx.Request:
+        return next(r for r in reversed(self.requests) if (r.method, r.url.path) == (method, path))
+
+    @staticmethod
+    def body(request: httpx.Request) -> Any:
+        return json.loads(request.content)

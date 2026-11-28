@@ -26,7 +26,7 @@ def fake_llm(monkeypatch: pytest.MonkeyPatch) -> list[list[Any]]:
     """Replaces the LLM. Returns the history the route sent on each request."""
     histories: list[list[Any]] = []
 
-    async def fake_stream_chat(history, *, model, system):
+    async def fake_stream_chat(history, *, model, system, **_kwargs):
         histories.append(list(history))
         yield "Hello"
         yield " there"
@@ -104,7 +104,7 @@ async def test_llm_failure_sends_error_event(
     user_client: AsyncClient, fake_llm: list[list[Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def broken_stream_chat(
-        history: list[Any], *, model: str, system: str
+        history: list[Any], *, model: str, system: str, **_kwargs: Any
     ) -> AsyncIterator[str]:
         raise RuntimeError("API down")
         yield ""  # makes this an async generator

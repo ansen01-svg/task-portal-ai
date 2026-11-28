@@ -9,18 +9,28 @@ from fastapi.responses import StreamingResponse
 
 from task_portal_ai.api.dependencies import CurrentUser, DbSession
 from task_portal_ai.core.config import settings
+from task_portal_ai.models import PendingAction
+from task_portal_ai.schemas.action import PendingActionResponse
 from task_portal_ai.schemas.chat import ChatRequest
+from task_portal_ai.services import actions as action_service
 from task_portal_ai.services import chat as chat_service
+from task_portal_ai.services import tools
 from task_portal_ai.services.conversation import ConversationNotFoundError
-from task_portal_ai.services.llm import LLMResponse, stream_chat
+from task_portal_ai.services.llm import LLMResponse, ToolCall, stream_chat
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
+WAITING_FOR_USER = (
+    "Not done yet: the user now sees this change with a Confirm button. "
+    "Do not call the tool again for this change. Tell the user in one line what will "
+    "happen and ask them to click Confirm."
+)
+
 
 def sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
 @router.post("/stream")
@@ -37,8 +47,25 @@ async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
     now = datetime.now(ZoneInfo(data.timezone))
     system = (
         f"{chat_service.SYSTEM_PROMPT}\n\n"
-        f"Now: {now:%A, %Y-%m-%d %H:%M} ({data.timezone}, UTC{now:%z})."
+        f"Now: {now:%A, %Y-%m-%d %H:%M} ({data.timezone}, UTC{now:%z}). "
+        f"The user's portal user_id is {user.id}."
     )
+    proposed: list[PendingAction] = []  # filled by run_tool, sent as "confirm" events
+
+    async def run_tool(call: ToolCall) -> tuple[str, bool]:
+        # Bound to this user: every portal call uses their own token and permissions
+        if call.name in tools.READ_TOOLS:
+            return await tools.run_read_tool(user.token, call.name, call.input)
+        if call.name in tools.WRITE_TOOLS:
+            action = await action_service.propose(user.id, conversation_id, call.name, call.input)
+            proposed.append(action)
+            return WAITING_FOR_USER, False
+        return f"Unknown tool {call.name}", True
+
+    def confirm_events():
+        while proposed:
+            action = proposed.pop(0)
+            yield sse("confirm", PendingActionResponse.model_validate(action).model_dump())
 
     async def event_stream():
         # Generate the title in parallel with the reply
@@ -47,7 +74,15 @@ async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
         )
         yield sse("start", {"conversation_id": str(conversation_id)})
         try:
-            async for chunk in stream_chat(history, model=settings.chat_model, system=system):
+            async for chunk in stream_chat(
+                history,
+                model=settings.chat_model,
+                system=system,
+                tools=tools.TOOLS,
+                run_tool=run_tool,
+            ):
+                for event in confirm_events():
+                    yield event
                 if isinstance(chunk, LLMResponse):
                     title = await title_task if title_task else None
                     message = await chat_service.save_assistant_message(
@@ -64,11 +99,15 @@ async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
                             "stop_reason": chunk.stop_reason,
                         },
                     )
+                elif isinstance(chunk, ToolCall):
+                    yield sse("tool", {"name": chunk.name})
                 else:
                     yield sse("delta", {"text": chunk})
         except Exception:
             # Headers are already sent, so report the error in the stream
             logger.exception("Chat stream failed (conversation=%s)", conversation_id)
+            for event in confirm_events():
+                yield event
             yield sse("error", {"detail": "Something went wrong. Please try again."})
         finally:
             if title_task:

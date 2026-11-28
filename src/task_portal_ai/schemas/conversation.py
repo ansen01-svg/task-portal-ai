@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from task_portal_ai.schemas.action import PendingActionResponse
+
 
 class ConversationTitle(BaseModel):
     title: str = Field(max_length=60, description="3-6 word title. No quotes, no trailing period.")
@@ -28,3 +30,5 @@ class MessageResponse(BaseModel):
 
 class ConversationDetail(ConversationSummary):
     messages: list[MessageResponse]
+    # Proposed changes still waiting for Confirm / Cancel
+    pending_actions: list[PendingActionResponse] = []
