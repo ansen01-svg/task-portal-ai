@@ -25,3 +25,46 @@ cp .env.example .env        # set ACCESS_TOKEN_SECRET to the Node API's value
 ```
 
 Tests use the `task_portal_ai_test` database (created by `docker/init-db.sql`).
+
+## Deploy (next to Bobby on the Lightsail server)
+
+Runs as one container, `ai-api`, on Bobby's Docker network. It uses Bobby's Postgres
+(its own database and user) and Bobby's Caddy for HTTPS at `ai.workboard.goodair.ai`.
+
+**One-time setup** (on the server):
+
+```bash
+# 1. Own database + user in Bobby's Postgres (run in Bobby's folder)
+cd ~/ai-assistant-server
+docker compose -f compose.prod.yaml exec db psql -U postgres \
+  -c "CREATE USER task_portal_ai WITH PASSWORD '<password>';" \
+  -c "CREATE DATABASE task_portal_ai OWNER task_portal_ai;"
+# pgvector needs a superuser, so create it here once
+docker compose -f compose.prod.yaml exec db psql -U postgres -d task_portal_ai \
+  -c "CREATE EXTENSION IF NOT EXISTS vector;"
+
+# 2. HTTPS: add to Bobby's Caddyfile, then reload Caddy
+#    ai.workboard.goodair.ai {
+#        reverse_proxy ai-api:8000
+#    }
+docker compose -f compose.prod.yaml exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+# 3. Code + config
+cd ~ && git clone https://github.com/ansen01-svg/task-portal-ai.git
+cd ~/task-portal-ai && cp .env.prod.example .env.prod   # fill it in
+docker network ls                                      # put Bobby's network in BOBBY_NETWORK
+```
+
+**Deploy / update:**
+
+```bash
+cd ~/task-portal-ai && git pull
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --build   # runs migrations
+docker compose -f compose.prod.yaml logs -f ai-api
+```
+
+**First index** (once, after Node has `AI_SERVICE_URL` + `INTERNAL_API_KEY`):
+
+```bash
+curl -X POST https://ai.workboard.goodair.ai/api/v1/index/all -H "X-Internal-Key: <key>"
+```

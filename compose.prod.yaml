@@ -1,0 +1,18 @@
+# Production: runs next to Bobby on the same server.
+# Uses Bobby's Postgres (own database + user) and Bobby's Caddy (HTTPS),
+# by joining Bobby's Docker network. Find its name with: docker network ls
+#
+# Run: docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+services:
+  ai-api:
+    build: .
+    image: task-portal-ai-api
+    restart: unless-stopped
+    env_file: .env.prod
+    mem_limit: 512m
+    networks: [bobby]
+
+networks:
+  bobby:
+    external: true
+    name: ${BOBBY_NETWORK}
