@@ -10,6 +10,7 @@ History format (plain dicts, stored as JSON in Message.tool_messages):
     {"role": "tool", "results": [{"tool_call_id", "content", "is_error"}]}
 """
 
+import base64
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -187,6 +188,26 @@ async def stream_chat(
     raise LLMError("Tool loop did not finish")
 
 
+@dataclass
+class Attachment:
+    """A file the model reads directly: a PDF or an image."""
+
+    media_type: str  # application/pdf, image/png, image/jpeg, image/webp, image/gif
+    data: bytes
+
+
+def _attachment_block(attachment: Attachment) -> dict[str, Any]:
+    kind = "document" if attachment.media_type == "application/pdf" else "image"
+    return {
+        "type": kind,
+        "source": {
+            "type": "base64",
+            "media_type": attachment.media_type,
+            "data": base64.b64encode(attachment.data).decode(),
+        },
+    }
+
+
 async def generate_structured[T: BaseModel](
     messages: list[ChatMessage],
     *,
@@ -194,14 +215,23 @@ async def generate_structured[T: BaseModel](
     model: str,
     system: str,
     max_tokens: int = 1024,
+    attachments: list[Attachment] | None = None,
 ) -> T:
-    """Returns the model's reply parsed and validated as `output_type`."""
+    """Returns the model's reply parsed and validated as `output_type`.
+
+    Attachments go into the last (user) message, before its text."""
+    provider_messages = to_provider(messages)
+    if attachments:
+        last = provider_messages[-1]
+        blocks: list[Any] = [_attachment_block(a) for a in attachments]
+        blocks.append({"type": "text", "text": last["content"]})
+        provider_messages[-1] = {"role": "user", "content": blocks}
     try:
         response = await client.messages.parse(
             model=model,
             max_tokens=max_tokens,
             system=system,
-            messages=to_provider(messages),
+            messages=provider_messages,
             output_format=output_type,
         )
     except anthropic.APIError as exc:

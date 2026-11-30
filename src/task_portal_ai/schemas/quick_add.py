@@ -1,23 +1,9 @@
 from datetime import date
 from typing import Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel
 
-
-class QuickAddRequest(BaseModel):
-    team_id: int
-    text: str = Field(min_length=1, max_length=10_000)
-    timezone: str = "Asia/Kolkata"
-
-    @field_validator("timezone")
-    @classmethod
-    def valid_timezone(cls, v: str) -> str:
-        try:
-            ZoneInfo(v)
-        except ZoneInfoNotFoundError, ValueError:
-            raise ValueError("Invalid timezone") from None
-        return v
+# The request is a multipart form (notes + files), see api/routes/quick_add.py
 
 
 # What the model returns (structured output). Every field is required but may be null,
