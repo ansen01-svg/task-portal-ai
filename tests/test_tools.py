@@ -95,3 +95,26 @@ def test_to_provider_converts_tool_exchange() -> None:
         "input": {"assignee": "me"},
     }
     assert out[2]["content"][0]["tool_use_id"] == "t1"  # type: ignore[index]
+
+
+async def test_get_workload_counts_per_person(fake_portal: FakePortal) -> None:
+    output, is_error = await tools.run_read_tool(
+        TOKEN, "get_workload", {"today": "2026-11-15", "team_id": 1}
+    )
+    assert not is_error
+    request = fake_portal.last("GET", "/tasks")
+    assert request.url.params["open"] == "true"
+    assert request.url.params["team_id"] == "1"
+    result = json.loads(output)
+    assert result["open_tasks"] == 1
+    # CRRMS-42: assigned to Ansen, overdue, due 2026-11-20 (within 7 days), high priority
+    assert result["people"] == [
+        {
+            "assignee_id": 1,
+            "name": "Ansen",
+            "open": 1,
+            "overdue": 1,
+            "due_next_7_days": 1,
+            "high_or_urgent": 1,
+        }
+    ]

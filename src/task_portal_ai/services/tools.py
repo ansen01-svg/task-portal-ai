@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any
 
 from task_portal_ai.db.database import AsyncSessionLocal
@@ -193,11 +194,63 @@ async def search_tasks(token: str, data: dict[str, Any]) -> Any:
     return {"results": results}
 
 
+WORKLOAD_PAGE_SIZE = 200  # Node's max page size
+WORKLOAD_MAX_PAGES = 5
+
+
+async def get_workload(token: str, data: dict[str, Any]) -> Any:
+    """Open tasks per assignee: total, overdue, due in the next 7 days, high/urgent."""
+    today = date.fromisoformat(str(data["today"]))
+    week_end = today + timedelta(days=7)
+    params: dict[str, Any] = {"open": "true", "limit": WORKLOAD_PAGE_SIZE}
+    if data.get("team_id") not in (None, ""):
+        params["team_id"] = data["team_id"]
+
+    tasks: list[dict[str, Any]] = []
+    total = 0
+    for page in range(1, WORKLOAD_MAX_PAGES + 1):
+        body = await portal.request(token, "GET", "/tasks", params={**params, "page": page})
+        tasks += body["data"]
+        total = body["pagination"]["total"]
+        if len(tasks) >= total or not body["data"]:
+            break
+
+    people: dict[Any, dict[str, Any]] = {}
+    for t in tasks:
+        key = t.get("assignee_id")
+        row = people.setdefault(
+            key,
+            {
+                "assignee_id": key,
+                "name": t.get("assignee_name") if key else "Unassigned",
+                "open": 0,
+                "overdue": 0,
+                "due_next_7_days": 0,
+                "high_or_urgent": 0,
+            },
+        )
+        row["open"] += 1
+        if t.get("is_overdue"):
+            row["overdue"] += 1
+        due = t.get("due_date")
+        if due and today <= date.fromisoformat(str(due)[:10]) <= week_end:
+            row["due_next_7_days"] += 1
+        if (t.get("priority") or 0) >= PRIORITY_ID["high"]:
+            row["high_or_urgent"] += 1
+
+    return {
+        "open_tasks": total,
+        "counted": len(tasks),  # less than open_tasks only for very large teams
+        "people": sorted(people.values(), key=lambda r: (-r["overdue"], -r["open"])),
+    }
+
+
 READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workspace": get_workspace,
     "list_tasks": list_tasks,
     "get_task": get_task,
     "search_tasks": search_tasks,
+    "get_workload": get_workload,
 }
 
 
@@ -357,6 +410,21 @@ TOOLS: list[ToolSpec] = [
                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
             },
             "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="get_workload",
+        description="Open-task counts per person (open, overdue, due in the next 7 days, "
+        "high/urgent), most overdue first. Use for 'who is overloaded', 'team workload', "
+        "'how busy is X'. Then use list_tasks for the actual tasks.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "today": {**DATE, "description": "Today's date (YYYY-MM-DD)"},
+                "team_id": {"type": "integer", "description": "Omit for all the user's teams"},
+            },
+            "required": ["today"],
             "additionalProperties": False,
         },
     ),
