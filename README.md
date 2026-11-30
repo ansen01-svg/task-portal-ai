@@ -5,7 +5,7 @@ FastAPI + SQLAlchemy async + Postgres/pgvector + Anthropic.
 
 - The Node API (task-portal-api) is the source of truth. This service never touches MySQL.
 - Auth: verifies the portal's `access_token` cookie (JWT signed by Node with `ACCESS_TOKEN_SECRET`).
-- Own Postgres stores only conversations, messages and embeddings.
+- Own Postgres stores only conversations, messages, embeddings and agent runs.
 
 ## Run locally
 
@@ -55,6 +55,30 @@ no sign-in, request header `x-api-key` = `tpai_...` (no "Bearer").
 Every request also checks `GET /auth/account` on Node (cached 60 s), so a deactivated user's
 tokens stop working and role changes apply. `read` tokens get the 5 read tools; `read_write` tokens also get the write tools, which run
 after the client's own approval prompt.
+
+## Agent (v6): project kickoff planner
+
+Goal → gather → plan → check → approve → create. The model only reads and proposes;
+plain code creates the tasks after the user approves.
+
+1. `POST /api/v1/agent/runs` `{kind: "kickoff", team_id, project_id?, goal, end_date?, today}`
+   streams SSE events: `run {id}`, `step {kind, text}`…, `plan {plan}`, `done {status}`
+   (or `error {detail}` then `done`).
+   - **Gather**: the model uses the 5 read tools only (as the user), max 12 rounds / 20 calls.
+   - **Plan**: structured output (`KickoffPlan`) from the gathered notes + team facts.
+   - **Check** (plain code, `services/kickoff.py`): assignee in the team, members assign only
+     themselves, valid task type, due between today and the end date, no duplicate of an
+     open task, max 4 new tasks per person per week. Problems → one fix pass; whatever is
+     still wrong is dropped or cleared and listed in `plan.problems`.
+   - Limits: $0.50 and 120 s per run, then the run fails with a clear error.
+2. The user edits the plan, then `POST /agent/runs/{id}/approve` `{tasks: [...]}`. The tasks
+   are checked again (ids, permissions) and created one by one in Node with the approving
+   user's token. Per task result: `created` (task code), `failed` (Node's message) or
+   `skipped`. Runs once (row lock + status), a second approve is 409.
+3. `GET /agent/runs/{id}` (owner only), `POST /agent/runs/{id}/cancel` (while gathering or
+   awaiting approval).
+
+Runs are saved in `agent_runs` (steps, plan, results, tokens, cost).
 
 ## Deploy (next to Bobby on the Lightsail server)
 

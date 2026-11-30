@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from task_portal_ai.api.dependencies import verify_origin
 from task_portal_ai.api.routes import (
     actions,
+    agent,
     auth,
     chat,
     conversations,
@@ -20,3 +21,4 @@ api_router.include_router(actions.router)
 api_router.include_router(index.router)
 api_router.include_router(quick_add.router)
 api_router.include_router(mcp_tokens.router)
+api_router.include_router(agent.router)
