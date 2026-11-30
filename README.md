@@ -26,6 +26,32 @@ cp .env.example .env        # set ACCESS_TOKEN_SECRET to the Node API's value
 
 Tests use the `task_portal_ai_test` database (created by `docker/init-db.sql`).
 
+## MCP server (Claude Desktop / Claude Code)
+
+`POST /mcp` exposes the assistant's tools over MCP (Streamable HTTP, stateless).
+Auth is a personal access token. Each token acts as its owner, and Node decides what
+that user can see (their teams only).
+
+1. Create a token in the portal: sidebar → **Connect Claude** → New token (calls
+   `POST /api/v1/mcp/tokens` with the portal cookie). The `tpai_...` token is shown once,
+   with ready-to-copy commands. Revoke tokens on the same page.
+2. Claude Code:
+   ```bash
+   claude mcp add --transport http workboard https://ai.workboard.goodair.ai/mcp \
+     --header "Authorization: Bearer tpai_..."
+   ```
+3. Claude Desktop (`claude_desktop_config.json`):
+   ```json
+   {"mcpServers": {"workboard": {
+     "command": "npx",
+     "args": ["-y", "mcp-remote", "https://ai.workboard.goodair.ai/mcp",
+              "--header", "Authorization: Bearer tpai_..."]}}}
+   ```
+
+Every request also checks `GET /auth/account` on Node (cached 60 s), so a deactivated user's
+tokens stop working and role changes apply. `read` tokens get the 5 read tools; `read_write` tokens also get the write tools, which run
+after the client's own approval prompt.
+
 ## Deploy (next to Bobby on the Lightsail server)
 
 Runs as one container, `ai-api`, on Bobby's Docker network. It uses Bobby's Postgres

@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import httpx
+import jwt
 
 TASK = {
     "id": 7,
@@ -29,12 +30,19 @@ TASK = {
 INTERNAL_KEY = "test-internal-key"
 
 
+def _user_id(request: httpx.Request) -> int:
+    token = request.headers["authorization"][7:]
+    return int(jwt.decode(token, options={"verify_signature": False})["id"])
+
+
 class FakePortal:
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.fail_with: tuple[int, str] | None = None  # make every write fail
         # What /internal/tasks/:id/full serves (tests add/remove tasks)
         self.full_tasks: dict[int, dict[str, Any]] = {}
+        self.deactivated: set[int] = set()  # /auth/account says 401 for these users
+        self.roles: dict[int, int] = {}  # current role per user (default member)
 
     def internal(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-internal-key") != INTERNAL_KEY:
@@ -58,6 +66,14 @@ class FakePortal:
         if method != "GET" and self.fail_with:
             status, message = self.fail_with
             return httpx.Response(status, json={"status": False, "message": message})
+
+        if path == "/auth/account":
+            user_id = _user_id(request)
+            if user_id in self.deactivated:
+                return httpx.Response(401, json={"status": False, "message": "User not found"})
+            return httpx.Response(
+                200, json={"data": {"id": user_id, "role": self.roles.get(user_id, 2)}}
+            )
 
         routes: dict[tuple[str, str], Any] = {
             ("GET", "/teams"): {"data": [{"id": 1, "name": "Dev"}]},

@@ -3,18 +3,21 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+from starlette.routing import Route
 
 from task_portal_ai.api.dependencies import DbSession
 from task_portal_ai.api.router import api_router
 from task_portal_ai.core.config import settings
 from task_portal_ai.core.logging import setup_logging
 from task_portal_ai.db.database import engine
+from task_portal_ai.mcp.server import McpEndpoint, session_manager
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging(settings.log_level)
-    yield
+    async with session_manager.run():
+        yield
     await engine.dispose()
 
 
@@ -29,6 +32,8 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+# MCP clients (Claude Desktop / Code). Bearer personal access token, see mcp/server.py
+app.router.routes.append(Route("/mcp", McpEndpoint(), methods=["GET", "POST", "DELETE"]))
 
 
 @app.get("/health", tags=["health"])
