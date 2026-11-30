@@ -48,6 +48,10 @@ that user can see (their teams only).
               "--header", "Authorization: Bearer tpai_..."]}}}
    ```
 
+claude.ai web/desktop custom connector (if your account shows **Request headers**):
+Settings → Connectors → Add custom connector → URL `https://ai.workboard.goodair.ai/mcp`,
+no sign-in, request header `x-api-key` = `tpai_...` (no "Bearer").
+
 Every request also checks `GET /auth/account` on Node (cached 60 s), so a deactivated user's
 tokens stop working and role changes apply. `read` tokens get the 5 read tools; `read_write` tokens also get the write tools, which run
 after the client's own approval prompt.

@@ -21,7 +21,7 @@ from tests.conftest import MakeClient
 from tests.fake_portal import FakePortal
 
 MCP_URL = "http://test/mcp"
-Connect = Callable[[str], AbstractAsyncContextManager[ClientSession]]
+Connect = Callable[..., AbstractAsyncContextManager[ClientSession]]
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ def connect(monkeypatch: pytest.MonkeyPatch, fake_portal: FakePortal) -> Connect
     """An MCP client session against the app, authenticated with the given token."""
 
     @asynccontextmanager
-    async def _connect(token: str) -> AsyncIterator[ClientSession]:
+    async def _connect(token: str, header: str = "authorization") -> AsyncIterator[ClientSession]:
         # ASGITransport doesn't run the app lifespan, and a manager can only run once,
         # so each connection gets its own (started in this task)
         manager = StreamableHTTPSessionManager(
@@ -50,7 +50,7 @@ def connect(monkeypatch: pytest.MonkeyPatch, fake_portal: FakePortal) -> Connect
         monkeypatch.setattr(mcp_server, "session_manager", manager)
         http = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app),
-            headers={"Authorization": f"Bearer {token}"},
+            headers={header: f"Bearer {token}" if header == "authorization" else token},
         )
         async with (
             manager.run(),
@@ -231,3 +231,10 @@ async def test_uses_the_current_role_from_node(
         await session.call_tool("get_task", {"task": "7"})
     bearer = fake_portal.requests[-1].headers["authorization"][7:]
     assert jwt.decode(bearer, options={"verify_signature": False})["role"] == 2
+
+
+async def test_token_also_works_in_x_api_key(user_client: AsyncClient, connect: Connect) -> None:
+    # claude.ai custom connectors can't set Authorization
+    token = (await create_token(user_client))["token"]
+    async with connect(token, "x-api-key") as session:
+        assert (await session.list_tools()).tools

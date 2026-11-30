@@ -1,7 +1,8 @@
 """MCP server: the assistant's tools for Claude Desktop, Claude Code and other MCP clients.
 
 Endpoint: POST /mcp (Streamable HTTP, stateless, JSON responses).
-Auth: `Authorization: Bearer tpai_...`, a personal access token from POST /api/v1/mcp/tokens.
+Auth: `Authorization: Bearer tpai_...` or `X-API-Key: tpai_...` (claude.ai connectors),
+a personal access token from POST /api/v1/mcp/tokens.
 The portal cookie is NOT accepted here, so a web page can't call this as a logged-in user.
 
 For each request we mint a 5-minute portal token for the token's owner, and the tools call
@@ -173,6 +174,8 @@ class McpEndpoint:
         headers = dict(scope.get("headers") or [])
         auth = headers.get(b"authorization", b"").decode()
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        # claude.ai custom connectors can't set Authorization, so also accept X-API-Key
+        token = token or headers.get(b"x-api-key", b"").decode().strip()
 
         row = None
         if token:
