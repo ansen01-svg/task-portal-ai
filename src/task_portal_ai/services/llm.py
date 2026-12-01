@@ -12,7 +12,7 @@ History format (plain dicts, stored as JSON in Message.tool_messages):
 
 import base64
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
@@ -76,6 +76,14 @@ class LLMResponse:
     tool_messages: list[ChatMessage] | None = None
 
 
+@dataclass
+class Usage:
+    """Token counter that callers pass in to add up several calls (e.g. one agent run)."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
 # (tool_call) -> (output text, is_error)
 type ToolRunner = Callable[[ToolCall], Awaitable[tuple[str, bool]]]
 
@@ -120,14 +128,15 @@ async def stream_chat(
     system: str,
     tools: list[ToolSpec] | None = None,
     run_tool: ToolRunner | None = None,
-) -> AsyncIterator[str | ToolCall | LLMResponse]:
+    max_rounds: int = MAX_TOOL_ROUNDS,
+) -> AsyncGenerator[str | ToolCall | LLMResponse]:
     """Yields text chunks and ToolCalls (before each tool runs), then one final LLMResponse."""
     new_messages: list[ChatMessage] = []
     texts: list[str] = []
     input_tokens = output_tokens = 0
 
-    for round_ in range(MAX_TOOL_ROUNDS):
-        last_round = round_ == MAX_TOOL_ROUNDS - 1
+    for round_ in range(max_rounds):
+        last_round = round_ == max_rounds - 1
         separator = "\n\n" if any(texts) else ""
         extra: dict[str, Any] = {}
         if tools:
@@ -216,10 +225,12 @@ async def generate_structured[T: BaseModel](
     system: str,
     max_tokens: int = 1024,
     attachments: list[Attachment] | None = None,
+    usage: Usage | None = None,
 ) -> T:
     """Returns the model's reply parsed and validated as `output_type`.
 
-    Attachments go into the last (user) message, before its text."""
+    Attachments go into the last (user) message, before its text.
+    Pass `usage` to add this call's tokens to it."""
     provider_messages = to_provider(messages)
     if attachments:
         last = provider_messages[-1]
@@ -239,6 +250,9 @@ async def generate_structured[T: BaseModel](
     except ValidationError as exc:
         raise LLMError(f"Invalid structured output: {exc}") from exc
 
+    if usage is not None:
+        usage.input_tokens += response.usage.input_tokens
+        usage.output_tokens += response.usage.output_tokens
     if response.parsed_output is None:
         raise LLMError(f"No structured output (stop_reason={response.stop_reason})")
     return response.parsed_output

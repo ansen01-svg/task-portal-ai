@@ -43,6 +43,12 @@ class FakePortal:
         self.full_tasks: dict[int, dict[str, Any]] = {}
         self.deactivated: set[int] = set()  # /auth/account says 401 for these users
         self.roles: dict[int, int] = {}  # current role per user (default member)
+        self.members: list[dict[str, Any]] = [
+            {"user_id": 1, "name": "Ansen", "role": 1, "phone": "9876543210"}
+        ]
+        self.tasks: list[dict[str, Any]] = [TASK]  # what GET /tasks lists
+        self.fail_titles: set[str] = set()  # POST /tasks with these titles fails
+        self.created = 0  # tasks created so far (each gets the next code)
 
     def internal(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-internal-key") != INTERNAL_KEY:
@@ -67,6 +73,9 @@ class FakePortal:
             status, message = self.fail_with
             return httpx.Response(status, json={"status": False, "message": message})
 
+        if (method, path) == ("POST", "/tasks"):
+            return self.create_task(request)
+
         if path == "/auth/account":
             user_id = _user_id(request)
             if user_id in self.deactivated:
@@ -80,20 +89,17 @@ class FakePortal:
             ("GET", "/projects"): {
                 "data": [{"id": 3, "team_id": 1, "code": "CRRMS", "name": "CRRMS"}]
             },
-            ("GET", "/teams/1/members"): {
-                "data": [{"user_id": 1, "name": "Ansen", "role": 1, "phone": "9876543210"}]
-            },
+            ("GET", "/teams/1/members"): {"data": self.members},
             ("GET", "/teams/1/task-statuses"): {
                 "data": [{"id": 11, "name": "Done", "category": 3, "is_active": True}]
             },
             ("GET", "/teams/1/task-types"): {"data": [{"id": 5, "name": "Task", "is_active": 1}]},
-            ("GET", "/tasks"): {"data": [TASK], "pagination": {"total": 1}},
+            ("GET", "/tasks"): {"data": self.tasks, "pagination": {"total": len(self.tasks)}},
             ("GET", "/tasks/my"): {"data": [TASK], "pagination": {"total": 1}},
             ("GET", "/tasks/7"): {"data": TASK},
             ("GET", "/tasks/7/comments"): {
                 "data": [{"user_name": "Lead", "comment": "Any update?", "created_at": "x"}]
             },
-            ("POST", "/tasks"): {"status": True, "data": {"id": 8, "task_code": "CRRMS-43"}},
             ("PATCH", "/tasks/7/status"): {"status": True},
             ("PATCH", "/tasks/7/assign"): {"status": True},
             ("POST", "/tasks/7/comments"): {"status": True, "data": {"id": 1}},
@@ -102,6 +108,14 @@ class FakePortal:
         if body is None:
             return httpx.Response(404, json={"status": False, "message": "Not found"})
         return httpx.Response(200, json=body)
+
+    def create_task(self, request: httpx.Request) -> httpx.Response:
+        if self.body(request).get("title") in self.fail_titles:
+            return httpx.Response(400, json={"status": False, "message": "Could not create"})
+        self.created += 1
+        task_id = 7 + self.created
+        data = {"id": task_id, "task_code": f"CRRMS-{42 + self.created}"}
+        return httpx.Response(200, json={"status": True, "data": data})
 
     def last(self, method: str, path: str) -> httpx.Request:
         return next(r for r in reversed(self.requests) if (r.method, r.url.path) == (method, path))
