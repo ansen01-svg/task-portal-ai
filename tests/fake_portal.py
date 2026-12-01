@@ -24,7 +24,26 @@ TASK = {
     "description": "Call Ravi on 9876543210 or mail ravi@example.com",
     "creator_name": "Lead",
     "created_at": "2026-11-01T10:00:00Z",
+    "is_blocked": 1,
+    "labels": [{"id": 21, "name": "backend", "color": "blue"}],
+    "watchers": [{"id": 1, "name": "Ansen"}],
 }
+
+LABELS = [
+    {"id": 21, "name": "backend", "color": "blue", "is_active": True},
+    {"id": 22, "name": "billing", "color": "gold", "is_active": True},
+    {"id": 23, "name": "ui", "color": "cyan", "is_active": True},
+    {"id": 24, "name": "old", "color": "red", "is_active": False},
+]
+
+LINKS = [
+    {
+        "id": 1,
+        "type": 1,
+        "label": "is blocked by",
+        "task": {"id": 9, "task_code": "CRRMS-40", "title": "Set up DB", "status_category": 2},
+    }
+]
 
 
 INTERNAL_KEY = "test-internal-key"
@@ -96,6 +115,10 @@ class FakePortal:
                 "data": [{"id": 11, "name": "Done", "category": 3, "is_active": True}]
             },
             ("GET", "/teams/1/task-types"): {"data": [{"id": 5, "name": "Task", "is_active": 1}]},
+            ("GET", "/teams/1/labels"): {"data": LABELS},
+            ("GET", "/tasks/7/links"): {"data": LINKS},
+            ("PUT", "/tasks/7/labels"): {"status": True},
+            ("POST", "/tasks/7/links"): {"status": True, "data": {"id": 2}},
             ("GET", "/tasks"): {"data": self.tasks, "pagination": {"total": len(self.tasks)}},
             ("GET", "/tasks/my"): {"data": [TASK], "pagination": {"total": 1}},
             ("GET", "/tasks/7"): {"data": TASK},

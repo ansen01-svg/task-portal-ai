@@ -10,6 +10,7 @@ from task_portal_ai.api.routes import (
     index,
     mcp_tokens,
     quick_add,
+    suggest,
 )
 
 # verify_origin runs on every API request (CSRF check for cookie auth)
@@ -22,3 +23,4 @@ api_router.include_router(index.router)
 api_router.include_router(quick_add.router)
 api_router.include_router(mcp_tokens.router)
 api_router.include_router(agent.router)
+api_router.include_router(suggest.router)

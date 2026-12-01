@@ -118,3 +118,42 @@ async def test_get_workload_counts_per_person(fake_portal: FakePortal) -> None:
             "high_or_urgent": 1,
         }
     ]
+
+
+async def test_workspace_and_tasks_include_labels(fake_portal: FakePortal) -> None:
+    output, _ = await tools.run_read_tool(TOKEN, "get_workspace", {})
+    team = json.loads(output)["teams"][0]
+    # Inactive labels are left out
+    assert [label["name"] for label in team["labels"]] == ["backend", "billing", "ui"]
+
+    output, _ = await tools.run_read_tool(TOKEN, "list_tasks", {"label_id": 21})
+    assert fake_portal.last("GET", "/tasks").url.params["label_id"] == "21"
+    task = json.loads(output)["tasks"][0]
+    assert task["labels"] == ["backend"]
+    assert task["is_blocked"] is True
+
+
+async def test_get_task_includes_links_and_watchers(fake_portal: FakePortal) -> None:
+    output, _ = await tools.run_read_tool(TOKEN, "get_task", {"task": "7"})
+    data = json.loads(output)
+    assert data["watchers"] == ["Ansen"]
+    assert data["links"] == [
+        {
+            "link": "is blocked by",
+            "task_id": 9,
+            "task_code": "CRRMS-40",
+            "title": "Set up DB",
+            "status": "in_progress",
+        }
+    ]
+
+
+async def test_label_and_link_writes(fake_portal: FakePortal) -> None:
+    await tools.execute_write(TOKEN, "set_labels", {"task_id": 7, "label_ids": [21, 22]})
+    assert FakePortal.body(fake_portal.last("PUT", "/tasks/7/labels")) == {"label_ids": [21, 22]}
+
+    await tools.execute_write(
+        TOKEN, "link_tasks", {"task_id": 7, "link": "duplicates", "other_task": "CRRMS-40"}
+    )
+    body = FakePortal.body(fake_portal.last("POST", "/tasks/7/links"))
+    assert body == {"task_ref": "CRRMS-40", "type": 3}
