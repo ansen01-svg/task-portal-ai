@@ -1,24 +1,32 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from task_portal_ai.models.agent_run import AgentKind, RunStatus
 
 Priority = Literal["low", "medium", "high", "urgent"]
 
 MAX_PLAN_TASKS = 25
+MAX_PLAN_MOVES = 15
 
 
 class AgentRunCreate(BaseModel):
     kind: AgentKind = "kickoff"
     team_id: int
-    project_id: int | None = None
-    goal: str = Field(min_length=1, max_length=4000)
-    end_date: date | None = None
+    project_id: int | None = None  # kickoff only
+    # kickoff: the goal (required). rebalance: an optional note, e.g. "Nomita is on leave"
+    goal: str = Field(default="", max_length=4000)
+    end_date: date | None = None  # kickoff only
     today: date  # the user's local date, from the client
+
+    @model_validator(mode="after")
+    def _kickoff_needs_a_goal(self) -> Self:
+        if self.kind == "kickoff" and not self.goal.strip():
+            raise ValueError("goal is required")
+        return self
 
 
 # What the model returns (structured output). Every field is required but may be null,
@@ -48,8 +56,39 @@ class ApprovedTask(BaseModel):
     type_id: int | None = None
 
 
+# Rebalance: what the model returns. Reassignments only.
+class PlannedMove(BaseModel):
+    task_id: int
+    task_code: str
+    title: str
+    from_user_id: int
+    to_user_id: int
+    reason: str = Field(description="One short line: why this task moves to this person")
+
+
+class RebalancePlan(BaseModel):
+    summary: str = Field(description="One or two sentences: the rebalance in plain words")
+    moves: list[PlannedMove]
+
+
+# What the lead approves (their edited copy). Never trusted; checked again.
+class ApprovedMove(BaseModel):
+    task_id: int
+    from_user_id: int  # who had it when planned: skipped if that changed since
+    to_user_id: int
+
+
 class AgentApproveRequest(BaseModel):
-    tasks: list[ApprovedTask] = Field(min_length=1, max_length=MAX_PLAN_TASKS)
+    """Send `tasks` for a kickoff run, `moves` for a rebalance run."""
+
+    tasks: list[ApprovedTask] = Field(default=[], max_length=MAX_PLAN_TASKS)
+    moves: list[ApprovedMove] = Field(default=[], max_length=MAX_PLAN_MOVES)
+
+    @model_validator(mode="after")
+    def _one_list(self) -> Self:
+        if bool(self.tasks) == bool(self.moves):
+            raise ValueError("send either tasks or moves")
+        return self
 
 
 class AgentRunResponse(BaseModel):

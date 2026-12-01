@@ -1,8 +1,9 @@
 """A small agent loop: gather → plan → check → one fix pass → the user approves.
 
 The model only reads (read tools) and proposes a plan (structured output). Plain code checks
-the plan, and nothing is written until the user approves it. Each kind of agent (e.g.
-services/kickoff.py) plugs in its prompts, plan schema and checks through an AgentJob.
+the plan, and nothing is written until the user approves it. Each kind of agent
+(services/kickoff.py, services/rebalance.py) plugs in its prompts, plan schema, checks and
+read tools through an AgentJob.
 """
 
 import asyncio
@@ -67,6 +68,10 @@ class RunCancelledError(Exception):
     pass
 
 
+class NotAllowedError(Exception):
+    """The user may not start this kind of run (e.g. not a lead); the message is shown."""
+
+
 @dataclass
 class AgentJob[P: BaseModel]:
     """What one kind of agent plugs into the loop."""
@@ -79,6 +84,7 @@ class AgentJob[P: BaseModel]:
     plan_type: type[P]
     check: Callable[[P], list[str]]  # problems for the fix pass; empty = fine
     finish: Callable[[P], dict[str, Any]]  # drops what is still invalid → plan the user sees
+    read_tools: frozenset[str] = frozenset(tools.READ_TOOLS)  # what the model may use
 
 
 def describe(call: ToolCall) -> str:
@@ -153,7 +159,7 @@ async def run(run_id: UUID, job: AgentJob[Any]) -> AsyncIterator[Event]:
         # Read tools only, as the user. Write tools are not even offered to the model.
         if calls > MAX_TOOL_CALLS:
             return BUDGET_USED, True
-        if call.name not in tools.READ_TOOLS:
+        if call.name not in job.read_tools:
             return f"Unknown tool {call.name}", True
         return await tools.run_read_tool(job.token, call.name, call.input)
 
@@ -165,7 +171,7 @@ async def run(run_id: UUID, job: AgentJob[Any]) -> AsyncIterator[Event]:
             [{"role": "user", "content": job.gather_prompt}],
             model=settings.chat_model,
             system=job.gather_system,
-            tools=READ_TOOL_SPECS,
+            tools=[t for t in READ_TOOL_SPECS if t["name"] in job.read_tools],
             run_tool=run_tool,
             max_rounds=MAX_GATHER_ROUNDS,
         )
