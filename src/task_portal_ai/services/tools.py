@@ -198,13 +198,11 @@ WORKLOAD_PAGE_SIZE = 200  # Node's max page size
 WORKLOAD_MAX_PAGES = 5
 
 
-async def get_workload(token: str, data: dict[str, Any]) -> Any:
-    """Open tasks per assignee: total, overdue, due in the next 7 days, high/urgent."""
-    today = date.fromisoformat(str(data["today"]))
-    week_end = today + timedelta(days=7)
+async def fetch_open_tasks(token: str, team_id: Any = None) -> tuple[list[dict[str, Any]], int]:
+    """Open tasks (all the user's teams, or one), a few pages at most. Returns (tasks, total)."""
     params: dict[str, Any] = {"open": "true", "limit": WORKLOAD_PAGE_SIZE}
-    if data.get("team_id") not in (None, ""):
-        params["team_id"] = data["team_id"]
+    if team_id not in (None, ""):
+        params["team_id"] = team_id
 
     tasks: list[dict[str, Any]] = []
     total = 0
@@ -214,6 +212,14 @@ async def get_workload(token: str, data: dict[str, Any]) -> Any:
         total = body["pagination"]["total"]
         if len(tasks) >= total or not body["data"]:
             break
+    return tasks, total
+
+
+async def get_workload(token: str, data: dict[str, Any]) -> Any:
+    """Open tasks per assignee: total, overdue, due in the next 7 days, high/urgent."""
+    today = date.fromisoformat(str(data["today"]))
+    week_end = today + timedelta(days=7)
+    tasks, total = await fetch_open_tasks(token, data.get("team_id"))
 
     people: dict[Any, dict[str, Any]] = {}
     for t in tasks:

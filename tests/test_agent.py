@@ -52,7 +52,7 @@ class ScriptedModel:
             ToolCall("c1", "get_workspace", {}),
             ToolCall("c2", "get_workload", {"today": TODAY, "team_id": 1}),
         ]
-        self.plans: list[KickoffPlan] = []
+        self.plans: list[Any] = []  # KickoffPlan or RebalancePlan
         self.plan_requests: list[list[Any]] = []  # messages sent for each plan
         self.tool_outputs: list[str] = []
         self.gather_kwargs: dict[str, Any] = {}

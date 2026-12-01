@@ -46,7 +46,7 @@ class FakePortal:
         self.members: list[dict[str, Any]] = [
             {"user_id": 1, "name": "Ansen", "role": 1, "phone": "9876543210"}
         ]
-        self.tasks: list[dict[str, Any]] = [TASK]  # what GET /tasks lists
+        self.tasks: list[dict[str, Any]] = [dict(TASK)]  # what GET /tasks lists
         self.fail_titles: set[str] = set()  # POST /tasks with these titles fails
         self.created = 0  # tasks created so far (each gets the next code)
 
@@ -75,6 +75,8 @@ class FakePortal:
 
         if (method, path) == ("POST", "/tasks"):
             return self.create_task(request)
+        if method == "PATCH" and path.endswith("/assign"):
+            return self.assign_task(request)
 
         if path == "/auth/account":
             user_id = _user_id(request)
@@ -101,7 +103,6 @@ class FakePortal:
                 "data": [{"user_name": "Lead", "comment": "Any update?", "created_at": "x"}]
             },
             ("PATCH", "/tasks/7/status"): {"status": True},
-            ("PATCH", "/tasks/7/assign"): {"status": True},
             ("POST", "/tasks/7/comments"): {"status": True, "data": {"id": 1}},
         }
         body = routes.get((method, path))
@@ -116,6 +117,15 @@ class FakePortal:
         task_id = 7 + self.created
         data = {"id": task_id, "task_code": f"CRRMS-{42 + self.created}"}
         return httpx.Response(200, json={"status": True, "data": data})
+
+    def assign_task(self, request: httpx.Request) -> httpx.Response:
+        """Reassigns a task from self.tasks, so later GET /tasks see the change."""
+        task_id = int(request.url.path.split("/")[2])
+        task = next((t for t in self.tasks if t["id"] == task_id), None)
+        if task is None:
+            return httpx.Response(404, json={"status": False, "message": "Task not found"})
+        task["assignee_id"] = self.body(request)["assignee_id"]
+        return httpx.Response(200, json={"status": True})
 
     def last(self, method: str, path: str) -> httpx.Request:
         return next(r for r in reversed(self.requests) if (r.method, r.url.path) == (method, path))

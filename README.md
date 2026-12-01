@@ -80,6 +80,28 @@ plain code creates the tasks after the user approves.
 
 Runs are saved in `agent_runs` (steps, plan, results, tokens, cost).
 
+## Rebalance agent (6d)
+
+A team lead asks the AI to even out the team's open work. Same loop as kickoff
+(gather → plan → check → one fix pass → approve), reassignments only, no deadline changes.
+
+1. `POST /api/v1/agent/runs` `{kind: "rebalance", team_id, goal?, today}`; `goal` is an
+   optional note, e.g. "Nomita is on leave next week". Same SSE events as kickoff.
+   - **Leads only** (team lead, or portal admin): others get 403 before the model runs.
+   - **Gather**: `get_workspace`, `get_workload`, `list_tasks`, `get_task`; same limits.
+   - **Plan** (`RebalancePlan`): a summary and up to 15 moves
+     `{task_id, task_code, title, from_user_id, to_user_id, reason}`.
+   - **Check** (plain code, `services/rebalance.py`, on fresh data from Node): the task is
+     open in the team and assigned to `from_user_id`, `to_user_id` is another active member,
+     no task moves twice, and nobody ends up with more open tasks than the busiest member
+     has now (at least 5). One fix pass; moves still wrong are removed and listed in
+     `plan.problems`. Code and title come from Node, not the model.
+2. `POST /agent/runs/{id}/approve` `{moves: [{task_id, from_user_id, to_user_id}]}`. Each
+   move is checked again; one whose task was reassigned (or closed) since planning is
+   `skipped` with the reason. The rest are reassigned in Node as the approving lead:
+   `moved` or `failed`. Same row lock, 409 on a second approve, cancel as kickoff. The load
+   limit is advisory on approve (the lead may knowingly keep it).
+
 ## Deploy (next to Bobby on the Lightsail server)
 
 Runs as one container, `ai-api`, on Bobby's Docker network. It uses Bobby's Postgres

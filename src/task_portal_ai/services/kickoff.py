@@ -310,7 +310,7 @@ async def approve(
 ) -> AgentRun:
     """Creates the approved tasks in Node as the approving user. Runs once per plan."""
     run = await agent.get_run(db, user.id, run_id, lock=True)
-    if run.status != "awaiting_approval":
+    if run.kind != "kickoff" or run.status != "awaiting_approval":
         raise agent.RunStateError
     # Checked again against live data: the plan may be old and the client's copy is untrusted
     ctx = await load_context(user, run.team_id, run.project_id, run.created_at.date(), None)
