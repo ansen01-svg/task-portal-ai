@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr
     chat_model: str = "claude-sonnet-5-5"
     title_model: str = "claude-haiku-5-5"
+    # Reads images and scanned PDFs from project files (small model, like Bobby's transcription)
+    vision_model: str = "claude-haiku-5-5"
     max_output_tokens: int = 4096
 
     @field_validator("internal_api_key", "voyage_api_key", mode="before")

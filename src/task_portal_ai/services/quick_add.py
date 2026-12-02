@@ -2,16 +2,21 @@
 the user reviews the drafts and the client creates them through the Node API."""
 
 import asyncio
-import io
 import json
 from datetime import date
-
-import docx
-import pypdf
 
 from task_portal_ai.core.config import settings
 from task_portal_ai.schemas.quick_add import ExtractedTasks, TaskDraft
 from task_portal_ai.services import llm, portal
+from task_portal_ai.services.file_utils import (  # noqa: F401  (re-exported)
+    DOCX,
+    MAX_FILE_BYTES,
+    MAX_PDF_PAGES,
+    FileError,
+    docx_text,
+    file_type,
+    pdf_pages,
+)
 from task_portal_ai.services.tools import PRIORITY_ID
 
 MAX_TASKS = 20
@@ -36,54 +41,11 @@ files (PDFs, photos of whiteboards or handwritten lists, screenshots, Word docum
 
 
 MAX_FILES = 3
-MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_TOTAL_BYTES = 15 * 1024 * 1024  # base64 must stay under the API's request limit
-MAX_PDF_PAGES = 20
-DOCX_MAX_CHARS = 30_000
-
-DOCX = "docx"
-# Detected from the file's first bytes, not from the name or the browser's content type
-SIGNATURES = (
-    (b"%PDF-", "application/pdf"),
-    (b"\x89PNG\r\n\x1a\n", "image/png"),
-    (b"\xff\xd8\xff", "image/jpeg"),
-    (b"GIF87a", "image/gif"),
-    (b"GIF89a", "image/gif"),
-    (b"PK\x03\x04", DOCX),  # a zip; python-docx checks it really is a Word file
-)
 
 
 class TeamNotFoundError(Exception):
     pass
-
-
-class FileError(Exception):
-    """A file we can't use; the message is shown to the user."""
-
-
-def _file_type(data: bytes) -> str | None:
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return next((kind for sig, kind in SIGNATURES if data.startswith(sig)), None)
-
-
-def _docx_text(name: str, data: bytes) -> str:
-    try:
-        doc = docx.Document(io.BytesIO(data))
-    except Exception:
-        raise FileError(f"{name} is not a Word document (.docx)") from None
-    lines = [p.text for p in doc.paragraphs if p.text.strip()]
-    for table in doc.tables:
-        for row in table.rows:
-            lines.append(" | ".join(cell.text.strip() for cell in row.cells))
-    return "\n".join(lines)[:DOCX_MAX_CHARS]
-
-
-def _pdf_pages(name: str, data: bytes) -> int:
-    try:
-        return len(pypdf.PdfReader(io.BytesIO(data)).pages)
-    except Exception:
-        raise FileError(f"{name} could not be read as a PDF") from None
 
 
 def read_files(files: list[tuple[str, bytes]]) -> tuple[str, list[llm.Attachment]]:
@@ -98,13 +60,13 @@ def read_files(files: list[tuple[str, bytes]]) -> tuple[str, list[llm.Attachment
     for name, data in files:
         if len(data) > MAX_FILE_BYTES:
             raise FileError(f"{name} is larger than {MAX_FILE_BYTES // 1024 // 1024} MB")
-        kind = _file_type(data)
+        kind = file_type(data)
         if kind is None:
             raise FileError(f"{name}: only PDF, Word (.docx) and images are supported")
         if kind == DOCX:
-            texts.append(f'<file name="{name}">\n{_docx_text(name, data)}\n</file>')
+            texts.append(f'<file name="{name}">\n{docx_text(name, data)}\n</file>')
             continue
-        if kind == "application/pdf" and _pdf_pages(name, data) > MAX_PDF_PAGES:
+        if kind == "application/pdf" and pdf_pages(name, data) > MAX_PDF_PAGES:
             raise FileError(f"{name} has more than {MAX_PDF_PAGES} pages")
         attachments.append(llm.Attachment(media_type=kind, data=data))
     return "\n\n".join(texts), attachments

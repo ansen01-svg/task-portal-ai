@@ -149,6 +149,8 @@ async def test_read_token_lists_only_read_tools(user_client: AsyncClient, connec
         "search_docs",
         "get_doc",
         "list_epics",
+        "list_project_files",
+        "read_project_file",
     }
 
 

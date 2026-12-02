@@ -15,6 +15,7 @@ from task_portal_ai.core.config import settings
 transport: httpx.AsyncBaseTransport | None = None
 
 INTERNAL_TIMEOUT_SECONDS = 30
+DOWNLOAD_TIMEOUT_SECONDS = 60
 
 
 class PortalError(Exception):
@@ -81,3 +82,33 @@ async def internal_request(method: str, path: str) -> Any:
         headers={"X-Internal-Key": settings.internal_api_key.get_secret_value()},
         timeout=INTERNAL_TIMEOUT_SECONDS,
     )
+
+
+async def download(token: str, path: str, *, max_bytes: int) -> bytes:
+    """Gets a file as the user. Node answers with the file itself or with JSON holding a
+    short-lived signed link ({"data": {"url": ...}}), which we then fetch without the token.
+    Raises PortalError."""
+    try:
+        async with httpx.AsyncClient(
+            base_url=settings.portal_api_url,
+            timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            transport=transport,
+            headers={"Authorization": f"Bearer {token}"},
+            follow_redirects=True,
+        ) as client:
+            r = await client.get(path)
+            if r.is_success and r.headers.get("content-type", "").startswith("application/json"):
+                url = (r.json().get("data") or {}).get("url")
+                if not url:
+                    raise PortalError(502, "The portal sent no file link")
+                async with httpx.AsyncClient(
+                    transport=transport, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                ) as storage:
+                    r = await storage.get(url)
+    except httpx.HTTPError as exc:
+        raise PortalError(503, "The task portal is not reachable right now") from exc
+    if r.is_error:
+        raise PortalError(r.status_code, f"Could not download the file ({r.status_code})")
+    if len(r.content) > max_bytes:
+        raise PortalError(413, f"The file is larger than {max_bytes // 1024 // 1024} MB")
+    return r.content
