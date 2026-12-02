@@ -140,7 +140,16 @@ async def test_read_token_lists_only_read_tools(user_client: AsyncClient, connec
     token = (await create_token(user_client, "read"))["token"]
     async with connect(token) as session:
         names = {t.name for t in (await session.list_tools()).tools}
-    assert names == {"get_workspace", "list_tasks", "get_task", "search_tasks", "get_workload"}
+    assert names == {
+        "get_workspace",
+        "list_tasks",
+        "get_task",
+        "search_tasks",
+        "get_workload",
+        "search_docs",
+        "get_doc",
+        "list_epics",
+    }
 
 
 async def test_write_tools_have_no_summary_field(

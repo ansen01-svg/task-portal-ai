@@ -15,6 +15,7 @@ class ConversationSummary(BaseModel):
 
     id: UUID
     title: str | None
+    project_id: int | None
     created_at: datetime
     updated_at: datetime
 

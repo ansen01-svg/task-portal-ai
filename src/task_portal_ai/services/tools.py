@@ -22,6 +22,10 @@ CATEGORY_ID = {v: k for k, v in CATEGORY.items()}
 PRIORITY = {1: "low", 2: "medium", 3: "high", 4: "urgent"}
 PRIORITY_ID = {v: k for k, v in PRIORITY.items()}
 TEAM_ROLE = {1: "lead", 2: "member"}
+# Node's TaskLinkType: "this task <link> the other task"
+EPIC_DONE = 2  # Node: epics.status 1 = open, 2 = done
+LINK_TYPE_ID = {"blocks": 1, "relates_to": 2, "duplicates": 3}
+MAX_LABELS_PER_TASK = 5
 
 TASK_FIELDS = (
     "id",
@@ -36,6 +40,8 @@ TASK_FIELDS = (
     "due_date",
     "is_overdue",
     "parent_id",
+    "epic_id",
+    "epic_name",
 )
 
 LIST_LIMIT_MAX = 50
@@ -55,6 +61,8 @@ def slim_task(task: dict[str, Any]) -> dict[str, Any]:
     out["status"] = CATEGORY.get(task.get("status_category") or 0)
     out["priority"] = PRIORITY.get(task.get("priority") or 0)
     out["is_overdue"] = bool(task.get("is_overdue"))
+    out["is_blocked"] = bool(task.get("is_blocked"))  # an open task "blocks" it
+    out["labels"] = [label["name"] for label in task.get("labels") or []]
     return out
 
 
@@ -67,10 +75,11 @@ async def get_workspace(token: str, _input: dict[str, Any]) -> Any:
 
     async def team_details(team: dict[str, Any]) -> dict[str, Any]:
         tid = team["id"]
-        members, statuses, types = await asyncio.gather(
+        members, statuses, types, labels = await asyncio.gather(
             portal.request(token, "GET", f"/teams/{tid}/members"),
             portal.request(token, "GET", f"/teams/{tid}/task-statuses"),
             portal.request(token, "GET", f"/teams/{tid}/task-types"),
+            portal.request(token, "GET", f"/teams/{tid}/labels"),
         )
         return {
             "id": tid,
@@ -90,6 +99,11 @@ async def get_workspace(token: str, _input: dict[str, Any]) -> Any:
                 for t in types["data"]
                 if t.get("is_active", True)
             ],
+            "labels": [
+                {"id": label["id"], "name": label["name"]}
+                for label in labels["data"]
+                if label.get("is_active", True)
+            ],
             "projects": [
                 {"id": p["id"], "code": p["code"], "name": p["name"]}
                 for p in projects
@@ -103,7 +117,7 @@ async def get_workspace(token: str, _input: dict[str, Any]) -> Any:
 async def list_tasks(token: str, data: dict[str, Any]) -> Any:
     limit = min(int(data.get("limit") or 20), LIST_LIMIT_MAX)
     params: dict[str, Any] = {"limit": limit}
-    for key in ("team_id", "project_id", "due_date", "search", "type_id"):
+    for key in ("team_id", "project_id", "due_date", "search", "type_id", "label_id", "epic_id"):
         if data.get(key) not in (None, ""):
             params[key] = data[key]
     if data.get("status") in CATEGORY_ID:
@@ -162,9 +176,10 @@ async def resolve_task_id(token: str, ref: str | int) -> int:
 
 async def get_task(token: str, data: dict[str, Any]) -> Any:
     task_id = await resolve_task_id(token, data["task"])
-    task, comments = await asyncio.gather(
+    task, comments, links = await asyncio.gather(
         portal.request(token, "GET", f"/tasks/{task_id}"),
         portal.request(token, "GET", f"/tasks/{task_id}/comments"),
+        portal.request(token, "GET", f"/tasks/{task_id}/links"),
     )
     t = task["data"]
     return {
@@ -172,6 +187,18 @@ async def get_task(token: str, data: dict[str, Any]) -> Any:
         "description": t.get("description"),
         "creator_name": t.get("creator_name"),
         "created_at": t.get("created_at"),
+        "watchers": [w.get("name") for w in t.get("watchers") or []],
+        # Worded from this task's side, e.g. "is blocked by CRRMS-12 Set up DB (done)"
+        "links": [
+            {
+                "link": link["label"],
+                "task_id": link["task"]["id"],
+                "task_code": link["task"].get("task_code"),
+                "title": link["task"].get("title"),
+                "status": CATEGORY.get(link["task"].get("status_category") or 0),
+            }
+            for link in links["data"]
+        ],
         "comments": [
             {"by": c.get("user_name"), "at": c.get("created_at"), "text": c.get("comment")}
             for c in comments["data"]
@@ -251,12 +278,68 @@ async def get_workload(token: str, data: dict[str, Any]) -> Any:
     }
 
 
+DOC_CHARS_MAX = 20_000
+
+
+async def list_epics(token: str, data: dict[str, Any]) -> Any:
+    """A project's epics with progress (done of total tasks)."""
+    project_id = int(data["project_id"])
+    epics = (await portal.request(token, "GET", f"/projects/{project_id}/epics"))["data"]
+    return {
+        "epics": [
+            {
+                "id": e["id"],
+                "name": e["name"],
+                "description": (e.get("description") or "")[:300],
+                "status": "done" if e.get("status") == EPIC_DONE else "open",
+                "due_date": e.get("due_date"),
+                "total_tasks": e.get("total_tasks", 0),
+                "done_tasks": e.get("done_tasks", 0),
+            }
+            for e in epics
+        ]
+    }
+
+
+async def search_docs(token: str, data: dict[str, Any]) -> Any:
+    query = str(data.get("query") or "").strip()
+    if not query:
+        raise ToolInputError("query is empty")
+    limit = min(int(data.get("limit") or 5), SEARCH_LIMIT_MAX)
+    project_id = data.get("project_id")
+    team_ids = [t["id"] for t in (await portal.request(token, "GET", "/teams"))["data"]]
+    async with AsyncSessionLocal() as db:
+        results = await indexing.search_docs(
+            db, team_ids, query, limit, int(project_id) if project_id else None
+        )
+    return {"results": results}
+
+
+async def get_doc(token: str, data: dict[str, Any]) -> Any:
+    """A whole doc, as the user (the portal checks they can see the project)."""
+    project_id, doc_id = int(data["project_id"]), int(data["doc_id"])
+    doc = (await portal.request(token, "GET", f"/projects/{project_id}/docs/{doc_id}"))["data"]
+    content = doc.get("content") or ""
+    return {
+        "doc_id": doc["id"],
+        "project_id": project_id,
+        "title": doc["title"],
+        "updated_at": doc.get("updated_at"),
+        "updated_by": doc.get("updated_by_name"),
+        "content": content[:DOC_CHARS_MAX],
+        "truncated": len(content) > DOC_CHARS_MAX,
+    }
+
+
 READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workspace": get_workspace,
     "list_tasks": list_tasks,
     "get_task": get_task,
     "search_tasks": search_tasks,
     "get_workload": get_workload,
+    "search_docs": search_docs,
+    "get_doc": get_doc,
+    "list_epics": list_epics,
 }
 
 
@@ -286,6 +369,7 @@ def _create_body(data: dict[str, Any]) -> dict[str, Any]:
         "assignee_id",
         "due_date",
         "parent_id",
+        "epic_id",
     )
     if data.get("priority") in PRIORITY_ID:
         body["priority"] = PRIORITY_ID[data["priority"]]
@@ -317,6 +401,17 @@ WRITE_TOOLS: dict[str, WriteTool] = {
     ),
     "add_comment": WriteTool(
         "POST", lambda d: f"/tasks/{d['task_id']}/comments", lambda d: _only(d, "comment")
+    ),
+    "set_labels": WriteTool(
+        "PUT", lambda d: f"/tasks/{d['task_id']}/labels", lambda d: _only(d, "label_ids")
+    ),
+    "set_epic": WriteTool(
+        "PUT", lambda d: f"/tasks/{d['task_id']}/epic", lambda d: {"epic_id": d.get("epic_id")}
+    ),
+    "link_tasks": WriteTool(
+        "POST",
+        lambda d: f"/tasks/{d['task_id']}/links",
+        lambda d: {"task_ref": str(d["other_task"]), "type": LINK_TYPE_ID[d["link"]]},
     ),
 }
 
@@ -359,7 +454,8 @@ TOOLS: list[ToolSpec] = [
     ToolSpec(
         name="get_workspace",
         description="The user's teams with members (user_id, name, lead/member), statuses, "
-        "task types and active projects. Call this first to find ids for filters and changes.",
+        "task types, labels and active projects. Call this first to find ids for filters "
+        "and changes.",
         input_schema={"type": "object", "properties": {}},
     ),
     ToolSpec(
@@ -384,6 +480,8 @@ TOOLS: list[ToolSpec] = [
                 "due_date": {**DATE, "description": "Tasks due exactly on this day (YYYY-MM-DD)"},
                 "priority": PRIORITY_SCHEMA,
                 "search": {"type": "string", "description": "Words in the title"},
+                "label_id": {"type": "integer", "description": "From get_workspace labels"},
+                "epic_id": {"type": "integer", "description": "From list_epics"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": LIST_LIMIT_MAX},
             },
             "additionalProperties": False,
@@ -391,7 +489,8 @@ TOOLS: list[ToolSpec] = [
     ),
     ToolSpec(
         name="get_task",
-        description="One task with its description and comments.",
+        description="One task with its description, comments, labels, watchers and links "
+        "(blocks / is blocked by, relates to, duplicates).",
         input_schema={
             "type": "object",
             "properties": {
@@ -416,6 +515,44 @@ TOOLS: list[ToolSpec] = [
                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
             },
             "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="search_docs",
+        description="Search project docs (written notes, specs, decisions, how-tos) by meaning. "
+        "Use for questions about how something works or was decided. Results are snippets: "
+        "call get_doc for the full text. Cite the doc title in your answer.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for, in plain words"},
+                "project_id": {"type": "integer", "description": "Limit to one project"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="get_doc",
+        description="The full text of one project doc (ids come from search_docs).",
+        input_schema={
+            "type": "object",
+            "properties": {"project_id": {"type": "integer"}, "doc_id": {"type": "integer"}},
+            "required": ["project_id", "doc_id"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="list_epics",
+        description="A project's epics (big goals that group tasks) with progress: done and "
+        "total tasks. Use for 'how is epic X going', 'what epics do we have'. Then use "
+        "list_tasks with epic_id for the tasks.",
+        input_schema={
+            "type": "object",
+            "properties": {"project_id": {"type": "integer"}},
+            "required": ["project_id"],
             "additionalProperties": False,
         },
     ),
@@ -449,6 +586,7 @@ TOOLS: list[ToolSpec] = [
             "assignee_id": {"type": "integer"},
             "due_date": DATE,
             "parent_id": {"type": "integer", "description": "Makes it a subtask"},
+            "epic_id": {"type": "integer", "description": "Epic of the project (list_epics)"},
         },
         ["title"],
     ),
@@ -493,6 +631,42 @@ TOOLS: list[ToolSpec] = [
         "Add a comment to a task as the user.",
         {"task_id": TASK_ID, "comment": {"type": "string"}},
         ["task_id", "comment"],
+    ),
+    _write_spec(
+        "set_labels",
+        f"Replace a task's labels with this list (max {MAX_LABELS_PER_TASK}). To add one, "
+        "send the current labels plus the new one; [] removes all. Label ids come from "
+        "get_workspace. Any team member can do this.",
+        {
+            "task_id": TASK_ID,
+            "label_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "maxItems": MAX_LABELS_PER_TASK,
+            },
+        },
+        ["task_id", "label_ids"],
+    ),
+    _write_spec(
+        "set_epic",
+        "Put a task in an epic of its project, or take it out (null). Epic ids come from "
+        "list_epics. Any team member can do this.",
+        {"task_id": TASK_ID, "epic_id": {"type": ["integer", "null"]}},
+        ["task_id", "epic_id"],
+    ),
+    _write_spec(
+        "link_tasks",
+        "Link two tasks of the same team: task_id blocks / relates_to / duplicates "
+        "other_task. Use search_tasks to find likely duplicates first.",
+        {
+            "task_id": TASK_ID,
+            "link": {"type": "string", "enum": list(LINK_TYPE_ID)},
+            "other_task": {
+                "type": "string",
+                "description": "The other task's code like CRRMS-42, or its numeric id",
+            },
+        },
+        ["task_id", "link", "other_task"],
     ),
 ]
 

@@ -78,10 +78,16 @@ class Context:
     open_titles: list[str]  # open tasks already in the project (or team)
     today: date
     end_date: date | None
+    epic: dict[str, Any] | None = None  # {"id", "name", "description"}: new tasks go into it
 
 
 async def load_context(
-    user: PortalUser, team_id: int, project_id: int | None, today: date, end_date: date | None
+    user: PortalUser,
+    team_id: int,
+    project_id: int | None,
+    today: date,
+    end_date: date | None,
+    epic_id: int | None = None,
 ) -> Context:
     token = user.token
     teams = (await portal.request(token, "GET", "/teams"))["data"]
@@ -105,6 +111,18 @@ async def load_context(
         )
         if project is None:
             raise NotFoundError("Project not found or not active")
+
+    epic = None
+    if epic_id is not None and project is not None:
+        epics = (await portal.request(token, "GET", f"/projects/{project_id}/epics"))["data"]
+        found = next((e for e in epics if e["id"] == epic_id), None)
+        if found is None:
+            raise NotFoundError("Epic not found in this project")
+        epic = {
+            "id": found["id"],
+            "name": found["name"],
+            "description": (found.get("description") or "")[:500],
+        }
 
     scope = {"project_id": project_id} if project_id else {"team_id": team_id}
     open_tasks = await portal.request(
@@ -130,6 +148,7 @@ async def load_context(
         open_titles=[t["title"] for t in open_tasks["data"]],
         today=today,
         end_date=end_date,
+        epic=epic,
     )
 
 
@@ -257,7 +276,13 @@ def build_job(ctx: Context, token: str, goal: str) -> agent.AgentJob[KickoffPlan
     )
     situation = (
         f"Team id: {ctx.team_id}. Project: {project}.\n"
-        f"Today: {ctx.today:%A, %Y-%m-%d}. End date: {ctx.end_date or 'not given'}.\n"
+        + (
+            f"Epic: {ctx.epic['name']} ({ctx.epic['description']}). Plan only the tasks of this "
+            "epic; they are created inside it.\n"
+            if ctx.epic
+            else ""
+        )
+        + f"Today: {ctx.today:%A, %Y-%m-%d}. End date: {ctx.end_date or 'not given'}.\n"
         f"The user is user_id {ctx.user_id}, a {'lead' if ctx.is_lead else 'member'} "
         f"of the team.\n\n<goal>\n{goal}\n</goal>"
     )
@@ -300,6 +325,8 @@ def _create_input(task: ApprovedTask, ctx: Context) -> dict[str, Any]:
     }
     if ctx.project:
         data["project_id"] = ctx.project["id"]
+        if ctx.epic:
+            data["epic_id"] = ctx.epic["id"]
     else:
         data["team_id"] = ctx.team_id
     return {k: v for k, v in data.items() if v is not None}
@@ -313,7 +340,9 @@ async def approve(
     if run.kind != "kickoff" or run.status != "awaiting_approval":
         raise agent.RunStateError
     # Checked again against live data: the plan may be old and the client's copy is untrusted
-    ctx = await load_context(user, run.team_id, run.project_id, run.created_at.date(), None)
+    ctx = await load_context(
+        user, run.team_id, run.project_id, run.created_at.date(), None, run.epic_id
+    )
     run.status = "creating"
     await db.commit()  # from here a second approve gets 409
 

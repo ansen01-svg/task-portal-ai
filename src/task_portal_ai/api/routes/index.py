@@ -29,6 +29,14 @@ async def index_task(task_id: int, db: DbSession) -> dict[str, str]:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
 
+@router.post("/doc/{doc_id}")
+async def index_doc(doc_id: int, db: DbSession) -> dict[str, str]:
+    try:
+        return {"result": await indexing.index_doc(db, doc_id)}
+    except (portal.PortalError, embeddings.EmbeddingError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
 @router.post("/all")
 async def index_all(db: DbSession) -> dict[str, int]:
     try:

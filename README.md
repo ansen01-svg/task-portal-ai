@@ -102,6 +102,21 @@ A team lead asks the AI to even out the team's open work. Same loop as kickoff
    `moved` or `failed`. Same row lock, 409 on a second approve, cancel as kickoff. The load
    limit is advisory on approve (the lead may knowingly keep it).
 
+## Project assistant (Batch 2.2)
+
+The Assistant tab of a project workspace chats about that project.
+
+- Docs are indexed like tasks: Node queues `POST /index/doc/{id}` when a doc is saved or
+  deleted, and the nightly `/index/all` also covers docs (table `doc_chunks`).
+- `POST /chat/stream` with `project_id` starts a project chat (the portal must let the user
+  see the project). The prompt carries the project; `search_docs` is forced to that project.
+  Continuing a conversation keeps its project. `GET /conversations?project_id=N` lists a
+  project's chats; without it you get the general assistant's chats only.
+- New read tools (chat, agents and MCP): `search_docs` (by meaning, user's teams only) and
+  `get_doc` (full text as the user, capped at 20,000 characters).
+- Migration `a1d0c5e7b2f3` adds `doc_chunks` and `conversations.project_id`. After deploying,
+  run `POST /index/all` once to index the existing docs.
+
 ## Deploy (next to Bobby on the Lightsail server)
 
 Runs as one container, `ai-api`, on Bobby's Docker network. It uses Bobby's Postgres

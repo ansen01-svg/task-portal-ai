@@ -18,6 +18,8 @@ class Conversation(BaseTable):
     # Portal user id (MySQL users.id in the Node API). No FK: users live in the portal.
     user_id: Mapped[int] = mapped_column(index=True)
     title: Mapped[str | None] = mapped_column(String(255))
+    # Set for a project assistant chat; None for the general assistant
+    project_id: Mapped[int | None] = mapped_column(index=True)
 
     messages: Mapped[list[Message]] = relationship(
         back_populates="conversation",

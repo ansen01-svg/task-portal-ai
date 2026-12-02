@@ -12,7 +12,7 @@ from sqlalchemy import update
 from task_portal_ai.db.database import AsyncSessionLocal
 from task_portal_ai.main import app
 from task_portal_ai.models import AgentRun
-from task_portal_ai.schemas.agent import KickoffPlan, PlannedTask
+from task_portal_ai.schemas.agent import ApprovedTask, KickoffPlan, PlannedTask
 from task_portal_ai.services import agent, llm, portal
 from task_portal_ai.services.llm import LLMResponse, ToolCall
 from tests.conftest import ORIGIN, MakeClient, MakeToken
@@ -28,7 +28,16 @@ START = {
     "end_date": "2026-12-20",
     "today": TODAY,
 }
-READ_ONLY = {"get_workspace", "list_tasks", "get_task", "search_tasks", "get_workload"}
+READ_ONLY = {
+    "get_workspace",
+    "list_tasks",
+    "get_task",
+    "search_tasks",
+    "get_workload",
+    "search_docs",
+    "get_doc",
+    "list_epics",
+}
 
 
 def task(title: str, assignee_id: int | None = None, **fields: Any) -> PlannedTask:
@@ -402,3 +411,17 @@ async def test_unknown_team_or_project_is_404(
 
 async def test_needs_login(client: AsyncClient) -> None:
     assert (await client.post(URL, json=START)).status_code == 401
+
+
+async def test_kickoff_context_checks_the_epic(fake_portal: FakePortal) -> None:
+    from task_portal_ai.core.security import PortalUser
+    from task_portal_ai.services import kickoff
+
+    user = PortalUser(id=1, role=2, token="user-token")
+    ctx = await kickoff.load_context(user, 1, 3, date(2026, 12, 2), None, 31)
+    assert ctx.epic is not None and ctx.epic["name"] == "Renewals revamp"
+    data = kickoff._create_input(ApprovedTask(title="Send reminders"), ctx)
+    assert data["epic_id"] == 31 and data["project_id"] == 3
+
+    with pytest.raises(kickoff.NotFoundError):
+        await kickoff.load_context(user, 1, 3, date(2026, 12, 2), None, 999)

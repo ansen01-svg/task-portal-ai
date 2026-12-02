@@ -24,7 +24,45 @@ TASK = {
     "description": "Call Ravi on 9876543210 or mail ravi@example.com",
     "creator_name": "Lead",
     "created_at": "2026-11-01T10:00:00Z",
+    "is_blocked": 1,
+    "project_id": 3,
+    "epic_id": None,
+    "epic_name": None,
+    "labels": [{"id": 21, "name": "backend", "color": "blue"}],
+    "watchers": [{"id": 1, "name": "Ansen"}],
 }
+
+LABELS = [
+    {"id": 21, "name": "backend", "color": "blue", "is_active": True},
+    {"id": 22, "name": "billing", "color": "gold", "is_active": True},
+    {"id": 23, "name": "ui", "color": "cyan", "is_active": True},
+    {"id": 24, "name": "old", "color": "red", "is_active": False},
+]
+
+EPICS = [
+    {
+        "id": 31,
+        "project_id": 3,
+        "name": "Renewals revamp",
+        "description": "Fees, reminders and receipts for renewals",
+        "color": "blue",
+        "status": 1,
+        "due_date": "2026-12-31",
+        "total_tasks": 4,
+        "done_tasks": 1,
+    },
+    {"id": 32, "project_id": 3, "name": "Old work", "color": "red", "status": 2},
+    {"id": 33, "project_id": 3, "name": "Login", "description": "", "color": "cyan", "status": 1},
+]
+
+LINKS = [
+    {
+        "id": 1,
+        "type": 1,
+        "label": "is blocked by",
+        "task": {"id": 9, "task_code": "CRRMS-40", "title": "Set up DB", "status_category": 2},
+    }
+]
 
 
 INTERNAL_KEY = "test-internal-key"
@@ -41,6 +79,7 @@ class FakePortal:
         self.fail_with: tuple[int, str] | None = None  # make every write fail
         # What /internal/tasks/:id/full serves (tests add/remove tasks)
         self.full_tasks: dict[int, dict[str, Any]] = {}
+        self.full_docs: dict[int, dict[str, Any]] = {}  # /internal/docs/:id/full
         self.deactivated: set[int] = set()  # /auth/account says 401 for these users
         self.roles: dict[int, int] = {}  # current role per user (default member)
         self.members: list[dict[str, Any]] = [
@@ -56,6 +95,13 @@ class FakePortal:
         path = request.url.path
         if path == "/internal/tasks/ids":
             return httpx.Response(200, json={"data": sorted(self.full_tasks)})
+        if path == "/internal/docs/ids":
+            return httpx.Response(200, json={"data": sorted(self.full_docs)})
+        if path.startswith("/internal/docs/"):
+            doc_id = int(path.split("/")[3])
+            if doc_id not in self.full_docs:
+                return httpx.Response(404, json={"status": False, "message": "Doc not found"})
+            return httpx.Response(200, json={"data": self.full_docs[doc_id]})
         task_id = int(path.split("/")[3])
         if task_id not in self.full_tasks:
             return httpx.Response(404, json={"status": False, "message": "Task not found"})
@@ -91,11 +137,35 @@ class FakePortal:
             ("GET", "/projects"): {
                 "data": [{"id": 3, "team_id": 1, "code": "CRRMS", "name": "CRRMS"}]
             },
+            ("GET", "/projects/3"): {
+                "data": {
+                    "id": 3,
+                    "team_id": 1,
+                    "code": "CRRMS",
+                    "name": "CRRMS",
+                    "description": "Renewals system",
+                }
+            },
+            ("GET", "/projects/3/docs/5"): {
+                "data": {
+                    "id": 5,
+                    "title": "Fee rules",
+                    "content": "Renewal fee is 500 for two years. " + "x" * 30_000,
+                    "updated_at": "2026-12-01T10:00:00Z",
+                    "updated_by_name": "Lead",
+                }
+            },
             ("GET", "/teams/1/members"): {"data": self.members},
             ("GET", "/teams/1/task-statuses"): {
                 "data": [{"id": 11, "name": "Done", "category": 3, "is_active": True}]
             },
             ("GET", "/teams/1/task-types"): {"data": [{"id": 5, "name": "Task", "is_active": 1}]},
+            ("GET", "/teams/1/labels"): {"data": LABELS},
+            ("GET", "/tasks/7/links"): {"data": LINKS},
+            ("GET", "/projects/3/epics"): {"data": EPICS},
+            ("PUT", "/tasks/7/epic"): {"status": True},
+            ("PUT", "/tasks/7/labels"): {"status": True},
+            ("POST", "/tasks/7/links"): {"status": True, "data": {"id": 2}},
             ("GET", "/tasks"): {"data": self.tasks, "pagination": {"total": len(self.tasks)}},
             ("GET", "/tasks/my"): {"data": [TASK], "pagination": {"total": 1}},
             ("GET", "/tasks/7"): {"data": TASK},

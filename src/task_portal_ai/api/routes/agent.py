@@ -45,7 +45,9 @@ async def _build_job(data: AgentRunCreate, user: PortalUser) -> agent_service.Ag
     if data.kind == "rebalance":
         ctx = await rebalance.load_context(user, data.team_id, data.today)
         return rebalance.build_job(ctx, user.token, data.goal)
-    ctx = await kickoff.load_context(user, data.team_id, data.project_id, data.today, data.end_date)
+    ctx = await kickoff.load_context(
+        user, data.team_id, data.project_id, data.today, data.end_date, data.epic_id
+    )
     return kickoff.build_job(ctx, user.token, data.goal)
 
 
@@ -63,6 +65,7 @@ async def start_run(data: AgentRunCreate, user: CurrentUser, db: DbSession):
         user_id=user.id,
         team_id=data.team_id,
         project_id=data.project_id if kickoff_run else None,
+        epic_id=data.epic_id if kickoff_run else None,
         kind=data.kind,
         goal=data.goal.strip(),
         end_date=data.end_date if kickoff_run else None,

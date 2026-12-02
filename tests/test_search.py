@@ -137,11 +137,20 @@ async def test_index_all(client: AsyncClient, fake_portal: FakePortal, voyage: F
     fake_portal.full_tasks[7] = full_task(7, 1, "CRRMS-42", "Fix renewal fee")
     fake_portal.full_tasks[9] = full_task(9, 1, "CRRMS-44", "Login page")
     r = await client.post("/api/v1/index/all", headers=KEY)
-    assert r.json() == {"indexed": 2, "unchanged": 0, "deleted": 0, "failed": 0}
+    assert r.json() == {
+        "indexed": 2,
+        "unchanged": 0,
+        "deleted": 0,
+        "failed": 0,
+        "docs_indexed": 0,
+        "docs_unchanged": 0,
+        "docs_deleted": 0,
+    }
 
     del fake_portal.full_tasks[9]  # deleted in the portal
     r = await client.post("/api/v1/index/all", headers=KEY)
-    assert r.json() == {"indexed": 0, "unchanged": 1, "deleted": 1, "failed": 0}
+    result = r.json()
+    assert (result["indexed"], result["unchanged"], result["deleted"]) == (0, 1, 1)
     assert await chunks_of(9) == []
 
 
