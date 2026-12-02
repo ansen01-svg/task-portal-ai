@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 # A project chat stays inside its project for these tools
-PROJECT_SCOPED_TOOLS = {"search_docs", "list_project_files", "read_project_file"}
+PROJECT_SCOPED_TOOLS = {"search_docs", "search_files", "list_project_files", "read_project_file"}
 
 WAITING_FOR_USER = (
     "Not done yet: the user now sees this change with a Confirm button. "

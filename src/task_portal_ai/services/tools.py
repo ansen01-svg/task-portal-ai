@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from task_portal_ai.db.database import AsyncSessionLocal
-from task_portal_ai.services import embeddings, indexing, llm, portal, project_files
+from task_portal_ai.services import embeddings, file_indexing, indexing, llm, portal, project_files
 from task_portal_ai.services.llm import ToolSpec
 from task_portal_ai.services.redact import redact
 
@@ -331,6 +331,20 @@ async def get_doc(token: str, data: dict[str, Any]) -> Any:
     }
 
 
+async def search_files(token: str, data: dict[str, Any]) -> Any:
+    query = str(data.get("query") or "").strip()
+    if not query:
+        raise ToolInputError("query is empty")
+    limit = min(int(data.get("limit") or 8), SEARCH_LIMIT_MAX)
+    project_id = data.get("project_id")
+    team_ids = [t["id"] for t in (await portal.request(token, "GET", "/teams"))["data"]]
+    async with AsyncSessionLocal() as db:
+        results = await file_indexing.search_files(
+            db, team_ids, query, limit, int(project_id) if project_id else None
+        )
+    return {"results": results}
+
+
 async def list_project_files(token: str, data: dict[str, Any]) -> Any:
     return await project_files.list_files(token, int(data["project_id"]))
 
@@ -356,6 +370,7 @@ READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workload": get_workload,
     "search_docs": search_docs,
     "get_doc": get_doc,
+    "search_files": search_files,
     "list_epics": list_epics,
     "list_project_files": list_project_files,
     "read_project_file": read_project_file,
@@ -560,6 +575,23 @@ TOOLS: list[ToolSpec] = [
             "type": "object",
             "properties": {"project_id": {"type": "integer"}, "doc_id": {"type": "integer"}},
             "required": ["project_id", "doc_id"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="search_files",
+        description="Search the text inside project files (PDF, Word, text; scanned PDFs too) by "
+        "meaning. Use for questions about a tender, contract, spec or report that was uploaded. "
+        "Results are snippets with file name and page: always cite them like (file, p. 12). "
+        "For more of a file call read_project_file.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for, in plain words"},
+                "project_id": {"type": "integer", "description": "Limit to one project"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
+            },
+            "required": ["query"],
             "additionalProperties": False,
         },
     ),

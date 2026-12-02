@@ -32,7 +32,7 @@ def file_type(data: bytes) -> str | None:
     return next((kind for sig, kind in SIGNATURES if data.startswith(sig)), None)
 
 
-def docx_text(name: str, data: bytes) -> str:
+def docx_text(name: str, data: bytes, max_chars: int = DOCX_MAX_CHARS) -> str:
     try:
         doc = docx.Document(io.BytesIO(data))
     except Exception:
@@ -41,7 +41,7 @@ def docx_text(name: str, data: bytes) -> str:
     for table in doc.tables:
         for row in table.rows:
             lines.append(" | ".join(cell.text.strip() for cell in row.cells))
-    return "\n".join(lines)[:DOCX_MAX_CHARS]
+    return "\n".join(lines)[:max_chars]
 
 
 def pdf_pages(name: str, data: bytes) -> int:

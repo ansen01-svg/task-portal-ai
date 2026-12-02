@@ -145,6 +145,11 @@ async def test_index_all(client: AsyncClient, fake_portal: FakePortal, voyage: F
         "docs_indexed": 0,
         "docs_unchanged": 0,
         "docs_deleted": 0,
+        "files_indexed": 0,
+        "files_unchanged": 0,
+        "files_skipped": 0,
+        "files_deleted": 0,
+        "files_failed": 0,
     }
 
     del fake_portal.full_tasks[9]  # deleted in the portal

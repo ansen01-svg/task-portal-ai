@@ -90,6 +90,8 @@ class FakePortal:
         self.created = 0  # tasks created so far (each gets the next code)
         # Project 3's files: id -> (name, bytes); served as a signed link, like S3
         self.files: dict[int, tuple[str, bytes]] = {}
+        # /internal/files/:id: details of each project file (same ids as `files`)
+        self.file_meta: dict[int, dict[str, Any]] = {}
 
     def internal(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-internal-key") != INTERNAL_KEY:
@@ -99,6 +101,16 @@ class FakePortal:
             return httpx.Response(200, json={"data": sorted(self.full_tasks)})
         if path == "/internal/docs/ids":
             return httpx.Response(200, json={"data": sorted(self.full_docs)})
+        if path == "/internal/files/ids":
+            return httpx.Response(200, json={"data": sorted(self.file_meta)})
+        if path.startswith("/internal/files/"):
+            file_id = int(path.split("/")[3])
+            if file_id not in self.file_meta:
+                return httpx.Response(404, json={"status": False, "message": "File not found"})
+            if path.endswith("/download"):
+                url = f"https://files.example.com/signed/{file_id}?sig=abc"
+                return httpx.Response(200, json={"data": {"url": url}})
+            return httpx.Response(200, json={"data": self.file_meta[file_id]})
         if path.startswith("/internal/docs/"):
             doc_id = int(path.split("/")[3])
             if doc_id not in self.full_docs:
