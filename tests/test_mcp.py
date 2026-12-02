@@ -148,6 +148,7 @@ async def test_read_token_lists_only_read_tools(user_client: AsyncClient, connec
         "get_workload",
         "search_docs",
         "get_doc",
+        "list_epics",
     }
 
 

@@ -157,3 +157,27 @@ async def test_label_and_link_writes(fake_portal: FakePortal) -> None:
     )
     body = FakePortal.body(fake_portal.last("POST", "/tasks/7/links"))
     assert body == {"task_ref": "CRRMS-40", "type": 3}
+
+
+async def test_epic_tools(fake_portal: FakePortal) -> None:
+    output, is_error = await tools.run_read_tool(TOKEN, "list_epics", {"project_id": 3})
+    assert not is_error
+    epics = json.loads(output)["epics"]
+    assert [(e["name"], e["status"]) for e in epics] == [
+        ("Renewals revamp", "open"),
+        ("Old work", "done"),
+        ("Login", "open"),
+    ]
+    assert (epics[0]["done_tasks"], epics[0]["total_tasks"]) == (1, 4)
+
+    output, _ = await tools.run_read_tool(TOKEN, "list_tasks", {"epic_id": 31})
+    assert fake_portal.last("GET", "/tasks").url.params["epic_id"] == "31"
+    assert "epic_name" in json.loads(output)["tasks"][0]
+
+    await tools.execute_write(TOKEN, "set_epic", {"task_id": 7, "epic_id": 31})
+    assert FakePortal.body(fake_portal.last("PUT", "/tasks/7/epic")) == {"epic_id": 31}
+    await tools.execute_write(TOKEN, "set_epic", {"task_id": 7, "epic_id": None})
+    assert FakePortal.body(fake_portal.last("PUT", "/tasks/7/epic")) == {"epic_id": None}
+
+    body = tools._create_body({"title": "x", "project_id": 3, "epic_id": 31})
+    assert body["epic_id"] == 31

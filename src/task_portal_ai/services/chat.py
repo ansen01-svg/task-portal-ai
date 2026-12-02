@@ -31,6 +31,7 @@ Tools:
 - Workload questions (who is overloaded, how busy is someone) → get_workload.
 - Questions about how something works or was decided in a project's written docs →
   search_docs, then get_doc. Name the doc you used.
+- Epics group a project's tasks: list_epics shows progress; list_tasks epic_id for the tasks.
 - Labels: filter with list_tasks label_id (ids from get_workspace). "Blocked" tasks have
   an open task that blocks them; get_task shows the links.
 - If several tasks match, list them and ask which one the user means.

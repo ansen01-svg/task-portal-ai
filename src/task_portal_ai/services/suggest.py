@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from task_portal_ai.core.config import settings
 from task_portal_ai.services import indexing, llm, portal
 from task_portal_ai.services.redact import redact
-from task_portal_ai.services.tools import MAX_LABELS_PER_TASK
+from task_portal_ai.services.tools import EPIC_DONE, MAX_LABELS_PER_TASK
 
 MAX_SUGGESTED_LABELS = 3
 DESCRIPTION_CHARS = 2000
@@ -31,6 +31,16 @@ LABEL_SYSTEM = (
 
 class LabelPick(BaseModel):
     label_ids: list[int]
+
+
+EPIC_SYSTEM = (
+    "You file tasks into epics (big goals) in a team's task portal. Pick the one epic from "
+    "the list that the task clearly belongs to. Pick none if nothing clearly fits."
+)
+
+
+class EpicPick(BaseModel):
+    epic_id: int | None
 
 
 async def _get_task(token: str, task_id: int) -> dict[str, Any]:
@@ -94,3 +104,36 @@ async def find_duplicates(db: AsyncSession, token: str, task_id: int) -> list[di
         for hit in hits
         if hit["task_id"] not in skip and hit["relevance"] >= DUPLICATE_MIN_RELEVANCE
     ][:MAX_DUPLICATES]
+
+
+async def suggest_epic(token: str, task_id: int) -> dict[str, Any] | None:
+    """The open epic of the task's project that fits it, or None. Suggests only."""
+    task = await _get_task(token, task_id)
+    if not task.get("project_id") or task.get("epic_id"):
+        return None  # no project, or already in an epic
+    epics = (await portal.request(token, "GET", f"/projects/{task['project_id']}/epics"))["data"]
+    choices = [
+        {"id": e["id"], "name": e["name"], "description": (e.get("description") or "")[:300]}
+        for e in epics
+        if e.get("status") != EPIC_DONE
+    ]
+    if not choices:
+        return None
+
+    description = (task.get("description") or "")[:DESCRIPTION_CHARS]
+    prompt = (
+        f"Epics: {json.dumps(choices, ensure_ascii=False)}\n\n"
+        f"<task>\nTitle: {task['title']}\nDescription: {description}\n</task>"
+    )
+    pick = await llm.generate_structured(
+        [{"role": "user", "content": redact(prompt)}],
+        output_type=EpicPick,
+        model=settings.title_model,
+        system=EPIC_SYSTEM,
+        max_tokens=100,
+    )
+    # Never trust ids from the model: only an epic that was offered
+    match = next((e for e in epics if e["id"] == pick.epic_id), None)
+    if match is None or match["id"] not in {c["id"] for c in choices}:
+        return None
+    return {"id": match["id"], "name": match["name"], "color": match.get("color")}

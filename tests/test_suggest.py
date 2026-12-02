@@ -5,7 +5,7 @@ import pytest
 from httpx import AsyncClient
 
 from task_portal_ai.services import embeddings, llm, portal
-from task_portal_ai.services.suggest import LabelPick
+from task_portal_ai.services.suggest import EpicPick, LabelPick
 from tests.fake_portal import TASK, FakePortal
 from tests.test_search import KEY, FakeVoyage, full_task
 
@@ -82,3 +82,38 @@ async def test_find_duplicates_skips_self_and_linked(
     r = await user_client.get("/api/v1/tasks/7/duplicates")
     assert r.status_code == 200
     assert [t["task_code"] for t in r.json()["tasks"]] == ["CRRMS-43"]
+
+
+class EpicModel:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+        self.answer: int | None = 31
+
+
+@pytest.fixture
+def epic_model(monkeypatch: pytest.MonkeyPatch) -> EpicModel:
+    """Fake model: always answers `answer`."""
+    fake = EpicModel()
+
+    async def fake_generate(messages, *, output_type, model, system, max_tokens):
+        fake.prompts.append(messages[0]["content"])
+        return EpicPick(epic_id=fake.answer)
+
+    monkeypatch.setattr(llm, "generate_structured", fake_generate)
+    return fake
+
+
+async def test_suggest_epic(
+    user_client: AsyncClient, fake_portal: FakePortal, epic_model: EpicModel
+) -> None:
+    r = await user_client.post("/api/v1/tasks/7/suggest-epic")
+    assert r.status_code == 200
+    assert r.json() == {"epic": {"id": 31, "name": "Renewals revamp", "color": "blue"}}
+    # Only open epics are offered
+    assert "Login" in epic_model.prompts[0] and "Old work" not in epic_model.prompts[0]
+
+    # An id the model made up, or an epic that was not offered, gives no suggestion
+    for bad in (999, 32, None):
+        epic_model.answer = bad
+        r = await user_client.post("/api/v1/tasks/7/suggest-epic")
+        assert r.json() == {"epic": None}

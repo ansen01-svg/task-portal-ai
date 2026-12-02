@@ -21,3 +21,13 @@ class DuplicateTask(BaseModel):
 
 class DuplicateResults(BaseModel):
     tasks: list[DuplicateTask]
+
+
+class SuggestedEpic(BaseModel):
+    id: int
+    name: str
+    color: str | None
+
+
+class EpicSuggestion(BaseModel):
+    epic: SuggestedEpic | None

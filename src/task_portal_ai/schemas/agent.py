@@ -17,6 +17,7 @@ class AgentRunCreate(BaseModel):
     kind: AgentKind = "kickoff"
     team_id: int
     project_id: int | None = None  # kickoff only
+    epic_id: int | None = None  # kickoff only: plan the tasks of this epic (needs project_id)
     # kickoff: the goal (required). rebalance: an optional note, e.g. "Nomita is on leave"
     goal: str = Field(default="", max_length=4000)
     end_date: date | None = None  # kickoff only
@@ -26,6 +27,8 @@ class AgentRunCreate(BaseModel):
     def _kickoff_needs_a_goal(self) -> Self:
         if self.kind == "kickoff" and not self.goal.strip():
             raise ValueError("goal is required")
+        if self.epic_id is not None and self.project_id is None:
+            raise ValueError("epic_id needs project_id")
         return self
 
 

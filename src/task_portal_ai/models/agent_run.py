@@ -24,6 +24,7 @@ class AgentRun(BaseTable):
     user_id: Mapped[int] = mapped_column(index=True)
     team_id: Mapped[int]
     project_id: Mapped[int | None]  # kickoff only
+    epic_id: Mapped[int | None]  # kickoff only: new tasks go into this epic
     kind: Mapped[AgentKind] = mapped_column(String(30))
     goal: Mapped[str] = mapped_column(Text)  # kickoff: the goal; rebalance: the note (or "")
     end_date: Mapped[date | None] = mapped_column(Date)

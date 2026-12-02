@@ -25,6 +25,9 @@ TASK = {
     "creator_name": "Lead",
     "created_at": "2026-11-01T10:00:00Z",
     "is_blocked": 1,
+    "project_id": 3,
+    "epic_id": None,
+    "epic_name": None,
     "labels": [{"id": 21, "name": "backend", "color": "blue"}],
     "watchers": [{"id": 1, "name": "Ansen"}],
 }
@@ -34,6 +37,22 @@ LABELS = [
     {"id": 22, "name": "billing", "color": "gold", "is_active": True},
     {"id": 23, "name": "ui", "color": "cyan", "is_active": True},
     {"id": 24, "name": "old", "color": "red", "is_active": False},
+]
+
+EPICS = [
+    {
+        "id": 31,
+        "project_id": 3,
+        "name": "Renewals revamp",
+        "description": "Fees, reminders and receipts for renewals",
+        "color": "blue",
+        "status": 1,
+        "due_date": "2026-12-31",
+        "total_tasks": 4,
+        "done_tasks": 1,
+    },
+    {"id": 32, "project_id": 3, "name": "Old work", "color": "red", "status": 2},
+    {"id": 33, "project_id": 3, "name": "Login", "description": "", "color": "cyan", "status": 1},
 ]
 
 LINKS = [
@@ -143,6 +162,8 @@ class FakePortal:
             ("GET", "/teams/1/task-types"): {"data": [{"id": 5, "name": "Task", "is_active": 1}]},
             ("GET", "/teams/1/labels"): {"data": LABELS},
             ("GET", "/tasks/7/links"): {"data": LINKS},
+            ("GET", "/projects/3/epics"): {"data": EPICS},
+            ("PUT", "/tasks/7/epic"): {"status": True},
             ("PUT", "/tasks/7/labels"): {"status": True},
             ("POST", "/tasks/7/links"): {"status": True, "data": {"id": 2}},
             ("GET", "/tasks"): {"data": self.tasks, "pagination": {"total": len(self.tasks)}},
