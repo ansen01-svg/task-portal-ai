@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from task_portal_ai.db.database import AsyncSessionLocal
-from task_portal_ai.services import embeddings, indexing, portal
+from task_portal_ai.services import embeddings, indexing, llm, portal, project_files
 from task_portal_ai.services.llm import ToolSpec
 from task_portal_ai.services.redact import redact
 
@@ -331,6 +331,23 @@ async def get_doc(token: str, data: dict[str, Any]) -> Any:
     }
 
 
+async def list_project_files(token: str, data: dict[str, Any]) -> Any:
+    return await project_files.list_files(token, int(data["project_id"]))
+
+
+async def read_project_file(token: str, data: dict[str, Any]) -> Any:
+    """Text, Word, PDF or image from a project's Files / Gallery, read as the user."""
+    try:
+        return await project_files.read_file(
+            token,
+            int(data["project_id"]),
+            int(data["file_id"]),
+            str(data["question"]) if data.get("question") else None,
+        )
+    except (project_files.FileError, llm.LLMError) as exc:
+        raise ToolInputError(str(exc)) from exc
+
+
 READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workspace": get_workspace,
     "list_tasks": list_tasks,
@@ -340,6 +357,8 @@ READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "search_docs": search_docs,
     "get_doc": get_doc,
     "list_epics": list_epics,
+    "list_project_files": list_project_files,
+    "read_project_file": read_project_file,
 }
 
 
@@ -541,6 +560,36 @@ TOOLS: list[ToolSpec] = [
             "type": "object",
             "properties": {"project_id": {"type": "integer"}, "doc_id": {"type": "integer"}},
             "required": ["project_id", "doc_id"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="list_project_files",
+        description="The files and images uploaded to a project (Files and Gallery): name, "
+        "type, size. Use to find a file before reading it.",
+        input_schema={
+            "type": "object",
+            "properties": {"project_id": {"type": "integer"}},
+            "required": ["project_id"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="read_project_file",
+        description="Read one project file: text, Word, PDF (scanned too) or an image "
+        "(photo, screenshot, diagram). Ids come from list_project_files. For images and "
+        "scanned PDFs pass a specific question when the user asked one.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "integer"},
+                "file_id": {"type": "integer"},
+                "question": {
+                    "type": "string",
+                    "description": "What to look for in an image or scanned PDF",
+                },
+            },
+            "required": ["project_id", "file_id"],
             "additionalProperties": False,
         },
     ),

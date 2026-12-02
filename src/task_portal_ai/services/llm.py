@@ -256,3 +256,26 @@ async def generate_structured[T: BaseModel](
     if response.parsed_output is None:
         raise LLMError(f"No structured output (stop_reason={response.stop_reason})")
     return response.parsed_output
+
+
+async def read_attachments(
+    attachments: list[Attachment],
+    instruction: str,
+    *,
+    model: str,
+    system: str,
+    max_tokens: int = 4096,
+) -> str:
+    """Asks the model about PDFs / images and returns its text answer (no tools)."""
+    blocks: list[Any] = [_attachment_block(a) for a in attachments]
+    blocks.append({"type": "text", "text": instruction})
+    try:
+        response = await client.messages.create(
+            model=model,
+            max_tokens=max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": blocks}],
+        )
+    except anthropic.APIError as exc:
+        raise LLMError(f"Could not read the file: {exc.message}") from exc
+    return "".join(b.text for b in response.content if b.type == "text")

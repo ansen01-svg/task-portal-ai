@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
+# A project chat stays inside its project for these tools
+PROJECT_SCOPED_TOOLS = {"search_docs", "list_project_files", "read_project_file"}
+
 WAITING_FOR_USER = (
     "Not done yet: the user now sees this change with a Confirm button. "
     "Do not call the tool again for this change. Tell the user in one line what will "
@@ -68,7 +71,7 @@ async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
         # Bound to this user: every portal call uses their own token and permissions
         if call.name in tools.READ_TOOLS:
             data = call.input
-            if project_id is not None and call.name == "search_docs":
+            if project_id is not None and call.name in PROJECT_SCOPED_TOOLS:
                 data = {**data, "project_id": project_id}  # a project chat stays in its project
             return await tools.run_read_tool(user.token, call.name, data)
         if call.name in tools.WRITE_TOOLS:

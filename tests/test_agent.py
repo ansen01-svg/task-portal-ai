@@ -37,6 +37,8 @@ READ_ONLY = {
     "search_docs",
     "get_doc",
     "list_epics",
+    "list_project_files",
+    "read_project_file",
 }
 
 

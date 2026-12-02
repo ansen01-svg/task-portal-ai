@@ -88,6 +88,8 @@ class FakePortal:
         self.tasks: list[dict[str, Any]] = [dict(TASK)]  # what GET /tasks lists
         self.fail_titles: set[str] = set()  # POST /tasks with these titles fails
         self.created = 0  # tasks created so far (each gets the next code)
+        # Project 3's files: id -> (name, bytes); served as a signed link, like S3
+        self.files: dict[int, tuple[str, bytes]] = {}
 
     def internal(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-internal-key") != INTERNAL_KEY:
@@ -113,6 +115,9 @@ class FakePortal:
 
         if path.startswith("/internal/"):
             return self.internal(request)
+        if request.url.host == "files.example.com":
+            assert "authorization" not in request.headers  # never send the token to storage
+            return httpx.Response(200, content=self.files[int(path.split("/")[2])][1])
         if not request.headers.get("authorization", "").startswith("Bearer "):
             return httpx.Response(401, json={"status": False, "message": "Unauthorized"})
         if method != "GET" and self.fail_with:
@@ -123,6 +128,17 @@ class FakePortal:
             return self.create_task(request)
         if method == "PATCH" and path.endswith("/assign"):
             return self.assign_task(request)
+
+        if path == "/projects/3/files":
+            data = [
+                {"id": i, "file_name": name, "mime_type": "x", "file_size": len(raw)}
+                for i, (name, raw) in self.files.items()
+            ]
+            return httpx.Response(200, json={"data": data})
+        if path.startswith("/projects/3/files/") and path.endswith("/download"):
+            file_id = int(path.split("/")[4])
+            url = f"https://files.example.com/signed/{file_id}?sig=abc"
+            return httpx.Response(200, json={"data": {"url": url}})
 
         if path == "/auth/account":
             user_id = _user_id(request)
