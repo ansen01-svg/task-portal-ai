@@ -3,6 +3,7 @@
 from .agent_run import AgentRun
 from .conversation import Conversation
 from .doc_chunk import DocChunk
+from .file_chunk import FileChunk
 from .mcp_token import McpToken
 from .message import Message
 from .pending_action import PendingAction
@@ -12,6 +13,7 @@ __all__ = [
     "AgentRun",
     "Conversation",
     "DocChunk",
+    "FileChunk",
     "McpToken",
     "Message",
     "PendingAction",

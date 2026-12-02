@@ -88,12 +88,25 @@ async def download(token: str, path: str, *, max_bytes: int) -> bytes:
     """Gets a file as the user. Node answers with the file itself or with JSON holding a
     short-lived signed link ({"data": {"url": ...}}), which we then fetch without the token.
     Raises PortalError."""
+    return await _download({"Authorization": f"Bearer {token}"}, path, max_bytes)
+
+
+async def internal_download(path: str, *, max_bytes: int) -> bytes:
+    """Same as download, but with the internal key (indexing; no user). Raises PortalError."""
+    if settings.internal_api_key is None:
+        raise PortalError(503, "INTERNAL_API_KEY is not set")
+    return await _download(
+        {"X-Internal-Key": settings.internal_api_key.get_secret_value()}, path, max_bytes
+    )
+
+
+async def _download(headers: dict[str, str], path: str, max_bytes: int) -> bytes:
     try:
         async with httpx.AsyncClient(
             base_url=settings.portal_api_url,
             timeout=DOWNLOAD_TIMEOUT_SECONDS,
             transport=transport,
-            headers={"Authorization": f"Bearer {token}"},
+            headers=headers,
             follow_redirects=True,
         ) as client:
             r = await client.get(path)

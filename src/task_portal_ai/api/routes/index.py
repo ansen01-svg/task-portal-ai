@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 
 from task_portal_ai.api.dependencies import DbSession
 from task_portal_ai.core.config import settings
-from task_portal_ai.services import embeddings, indexing, portal
+from task_portal_ai.services import embeddings, file_indexing, indexing, portal
 
 
 def verify_internal_key(x_internal_key: Annotated[str, Header()] = "") -> None:
@@ -37,9 +37,17 @@ async def index_doc(doc_id: int, db: DbSession) -> dict[str, str]:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
 
+@router.post("/file/{file_id}")
+async def index_file(file_id: int, db: DbSession) -> dict[str, str]:
+    try:
+        return {"result": await file_indexing.index_file(db, file_id)}
+    except (portal.PortalError, embeddings.EmbeddingError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
 @router.post("/all")
 async def index_all(db: DbSession) -> dict[str, int]:
     try:
-        return await indexing.index_all(db)
+        return await indexing.index_all(db) | await file_indexing.index_all_files(db)
     except portal.PortalError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc

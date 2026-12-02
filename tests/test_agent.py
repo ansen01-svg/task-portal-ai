@@ -36,6 +36,7 @@ READ_ONLY = {
     "get_workload",
     "search_docs",
     "get_doc",
+    "search_files",
     "list_epics",
     "list_project_files",
     "read_project_file",
