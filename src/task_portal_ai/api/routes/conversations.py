@@ -20,8 +20,9 @@ async def list_conversations(
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    project_id: int | None = None,
 ):
-    return await conversation_service.list_conversations(db, user.id, limit, offset)
+    return await conversation_service.list_conversations(db, user.id, limit, offset, project_id)
 
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)

@@ -14,7 +14,7 @@ from task_portal_ai.schemas.action import PendingActionResponse
 from task_portal_ai.schemas.chat import ChatRequest
 from task_portal_ai.services import actions as action_service
 from task_portal_ai.services import chat as chat_service
-from task_portal_ai.services import tools
+from task_portal_ai.services import portal, tools
 from task_portal_ai.services.conversation import ConversationNotFoundError
 from task_portal_ai.services.llm import LLMResponse, ToolCall, stream_chat
 
@@ -37,16 +37,28 @@ def sse(event: str, data: dict) -> str:
 async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
     try:
         conversation, history = await chat_service.prepare_chat(
-            db, user.id, data.conversation_id, data.message
+            db, user.id, data.conversation_id, data.message, data.project_id
         )
     except ConversationNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found") from None
 
     conversation_id = conversation.id
+    project_id = conversation.project_id
+    project_part = ""
+    if project_id is not None:
+        try:
+            project_part = await chat_service.project_prompt(user.token, project_id)
+        except portal.PortalError as exc:
+            if exc.status in (403, 404):
+                raise HTTPException(exc.status, "Project not found") from None
+            logger.warning("Project chat: portal error %s %s", exc.status, exc.message)
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "The portal is not reachable"
+            ) from None
     is_new = data.conversation_id is None
     now = datetime.now(ZoneInfo(data.timezone))
     system = (
-        f"{chat_service.SYSTEM_PROMPT}\n\n"
+        f"{chat_service.SYSTEM_PROMPT}{project_part}\n\n"
         f"Now: {now:%A, %Y-%m-%d %H:%M} ({data.timezone}, UTC{now:%z}). "
         f"The user's portal user_id is {user.id}."
     )
@@ -55,7 +67,10 @@ async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
     async def run_tool(call: ToolCall) -> tuple[str, bool]:
         # Bound to this user: every portal call uses their own token and permissions
         if call.name in tools.READ_TOOLS:
-            return await tools.run_read_tool(user.token, call.name, call.input)
+            data = call.input
+            if project_id is not None and call.name == "search_docs":
+                data = {**data, "project_id": project_id}  # a project chat stays in its project
+            return await tools.run_read_tool(user.token, call.name, data)
         if call.name in tools.WRITE_TOOLS:
             action = await action_service.propose(user.id, conversation_id, call.name, call.input)
             proposed.append(action)

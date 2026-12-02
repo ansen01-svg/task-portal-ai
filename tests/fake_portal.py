@@ -60,6 +60,7 @@ class FakePortal:
         self.fail_with: tuple[int, str] | None = None  # make every write fail
         # What /internal/tasks/:id/full serves (tests add/remove tasks)
         self.full_tasks: dict[int, dict[str, Any]] = {}
+        self.full_docs: dict[int, dict[str, Any]] = {}  # /internal/docs/:id/full
         self.deactivated: set[int] = set()  # /auth/account says 401 for these users
         self.roles: dict[int, int] = {}  # current role per user (default member)
         self.members: list[dict[str, Any]] = [
@@ -75,6 +76,13 @@ class FakePortal:
         path = request.url.path
         if path == "/internal/tasks/ids":
             return httpx.Response(200, json={"data": sorted(self.full_tasks)})
+        if path == "/internal/docs/ids":
+            return httpx.Response(200, json={"data": sorted(self.full_docs)})
+        if path.startswith("/internal/docs/"):
+            doc_id = int(path.split("/")[3])
+            if doc_id not in self.full_docs:
+                return httpx.Response(404, json={"status": False, "message": "Doc not found"})
+            return httpx.Response(200, json={"data": self.full_docs[doc_id]})
         task_id = int(path.split("/")[3])
         if task_id not in self.full_tasks:
             return httpx.Response(404, json={"status": False, "message": "Task not found"})
@@ -109,6 +117,24 @@ class FakePortal:
             ("GET", "/teams"): {"data": [{"id": 1, "name": "Dev"}]},
             ("GET", "/projects"): {
                 "data": [{"id": 3, "team_id": 1, "code": "CRRMS", "name": "CRRMS"}]
+            },
+            ("GET", "/projects/3"): {
+                "data": {
+                    "id": 3,
+                    "team_id": 1,
+                    "code": "CRRMS",
+                    "name": "CRRMS",
+                    "description": "Renewals system",
+                }
+            },
+            ("GET", "/projects/3/docs/5"): {
+                "data": {
+                    "id": 5,
+                    "title": "Fee rules",
+                    "content": "Renewal fee is 500 for two years. " + "x" * 30_000,
+                    "updated_at": "2026-12-01T10:00:00Z",
+                    "updated_by_name": "Lead",
+                }
             },
             ("GET", "/teams/1/members"): {"data": self.members},
             ("GET", "/teams/1/task-statuses"): {

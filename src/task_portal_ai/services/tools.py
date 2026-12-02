@@ -275,12 +275,47 @@ async def get_workload(token: str, data: dict[str, Any]) -> Any:
     }
 
 
+DOC_CHARS_MAX = 20_000
+
+
+async def search_docs(token: str, data: dict[str, Any]) -> Any:
+    query = str(data.get("query") or "").strip()
+    if not query:
+        raise ToolInputError("query is empty")
+    limit = min(int(data.get("limit") or 5), SEARCH_LIMIT_MAX)
+    project_id = data.get("project_id")
+    team_ids = [t["id"] for t in (await portal.request(token, "GET", "/teams"))["data"]]
+    async with AsyncSessionLocal() as db:
+        results = await indexing.search_docs(
+            db, team_ids, query, limit, int(project_id) if project_id else None
+        )
+    return {"results": results}
+
+
+async def get_doc(token: str, data: dict[str, Any]) -> Any:
+    """A whole doc, as the user (the portal checks they can see the project)."""
+    project_id, doc_id = int(data["project_id"]), int(data["doc_id"])
+    doc = (await portal.request(token, "GET", f"/projects/{project_id}/docs/{doc_id}"))["data"]
+    content = doc.get("content") or ""
+    return {
+        "doc_id": doc["id"],
+        "project_id": project_id,
+        "title": doc["title"],
+        "updated_at": doc.get("updated_at"),
+        "updated_by": doc.get("updated_by_name"),
+        "content": content[:DOC_CHARS_MAX],
+        "truncated": len(content) > DOC_CHARS_MAX,
+    }
+
+
 READ_TOOLS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "get_workspace": get_workspace,
     "list_tasks": list_tasks,
     "get_task": get_task,
     "search_tasks": search_tasks,
     "get_workload": get_workload,
+    "search_docs": search_docs,
+    "get_doc": get_doc,
 }
 
 
@@ -451,6 +486,32 @@ TOOLS: list[ToolSpec] = [
                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
             },
             "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="search_docs",
+        description="Search project docs (written notes, specs, decisions, how-tos) by meaning. "
+        "Use for questions about how something works or was decided. Results are snippets: "
+        "call get_doc for the full text. Cite the doc title in your answer.",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "What to look for, in plain words"},
+                "project_id": {"type": "integer", "description": "Limit to one project"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT_MAX},
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    ToolSpec(
+        name="get_doc",
+        description="The full text of one project doc (ids come from search_docs).",
+        input_schema={
+            "type": "object",
+            "properties": {"project_id": {"type": "integer"}, "doc_id": {"type": "integer"}},
+            "required": ["project_id", "doc_id"],
             "additionalProperties": False,
         },
     ),

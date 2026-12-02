@@ -13,11 +13,17 @@ class ConversationNotFoundError(Exception):
 
 
 async def list_conversations(
-    db: AsyncSession, user_id: int, limit: int, offset: int
+    db: AsyncSession, user_id: int, limit: int, offset: int, project_id: int | None = None
 ) -> list[Conversation]:
+    """The general assistant's chats, or one project's chats when project_id is given."""
     rows = await db.scalars(
         select(Conversation)
-        .where(Conversation.user_id == user_id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.project_id == project_id
+            if project_id is not None
+            else Conversation.project_id.is_(None),
+        )
         .order_by(Conversation.updated_at.desc())
         .limit(limit)
         .offset(offset)

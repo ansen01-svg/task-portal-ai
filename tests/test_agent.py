@@ -28,7 +28,15 @@ START = {
     "end_date": "2026-12-20",
     "today": TODAY,
 }
-READ_ONLY = {"get_workspace", "list_tasks", "get_task", "search_tasks", "get_workload"}
+READ_ONLY = {
+    "get_workspace",
+    "list_tasks",
+    "get_task",
+    "search_tasks",
+    "get_workload",
+    "search_docs",
+    "get_doc",
+}
 
 
 def task(title: str, assignee_id: int | None = None, **fields: Any) -> PlannedTask:
