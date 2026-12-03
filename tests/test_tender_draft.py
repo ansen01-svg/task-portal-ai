@@ -71,7 +71,8 @@ def prompts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
     async def fake_structured(messages: Any, **kwargs: Any) -> DraftOutput:
-        seen.append(messages[-1]["content"])
+        # The context (tender + records) is sent apart from the prompt so it can be cached
+        seen.append(f"{kwargs.get('context') or ''}\n{messages[-1]['content']}")
         return DraftOutput(
             content=(
                 "# Experience\nTurnover Rs. 7 crore. We served 450 clients. [TO FILL: client names]"
@@ -133,3 +134,21 @@ async def test_draft_rejects_an_unknown_section(
 ) -> None:
     response = await user_client.post(URL, json={"project_id": 3, "section": "poem"})
     assert response.status_code == 422
+
+
+async def test_draft_sends_tender_and_records_as_shared_context(
+    user_client: AsyncClient, fake_portal: FakePortal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same tender + company = same context, so a second section reads it from the cache."""
+    contexts: list[str] = []
+
+    async def fake_structured(messages: Any, **kwargs: Any) -> DraftOutput:
+        contexts.append(kwargs["context"])
+        return DraftOutput(content="# Section", used_records=[], missing=[])
+
+    monkeypatch.setattr(llm, "generate_structured", fake_structured)
+    for section in ("covering_letter", "experience"):
+        body = {"project_id": 3, "section": section, "company_id": 5}
+        assert (await user_client.post(URL, json=body)).status_code == 200
+    assert contexts[0] == contexts[1]
+    assert "Tender summary" in contexts[0] and "Company records" in contexts[0]

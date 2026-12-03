@@ -93,17 +93,27 @@ def describe(call: ToolCall) -> str:
     return f"{label}: {detail}" if detail else label
 
 
+def _cost(usage: llm.Usage):
+    return calculate_cost(
+        settings.chat_model,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_write_tokens,
+        usage.cache_read_tokens,
+    )
+
+
 def _usage_values(usage: llm.Usage) -> dict[str, Any]:
     return {
         "model": settings.chat_model,
         "input_tokens": usage.input_tokens,
         "output_tokens": usage.output_tokens,
-        "cost_usd": calculate_cost(settings.chat_model, usage.input_tokens, usage.output_tokens),
+        "cost_usd": _cost(usage),
     }
 
 
 def _check_cost(usage: llm.Usage) -> None:
-    cost = calculate_cost(settings.chat_model, usage.input_tokens, usage.output_tokens)
+    cost = _cost(usage)
     if cost is not None and cost > MAX_COST_USD:
         raise AgentFailedError(
             f"This run reached its cost limit (${MAX_COST_USD}). Try a narrower goal."

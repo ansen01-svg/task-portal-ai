@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from task_portal_ai.api.dependencies import CurrentUser, DbSession
@@ -17,9 +17,11 @@ from task_portal_ai.services import chat as chat_service
 from task_portal_ai.services import portal, tools
 from task_portal_ai.services.conversation import ConversationNotFoundError
 from task_portal_ai.services.llm import LLMResponse, ToolCall, stream_chat
+from task_portal_ai.services.spend import enforce_daily_limit
 
 logger = logging.getLogger(__name__)
 
+DailyLimit = Depends(enforce_daily_limit)
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 # A project chat stays inside its project for these tools
@@ -36,7 +38,7 @@ def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[DailyLimit])
 async def chat_stream(data: ChatRequest, user: CurrentUser, db: DbSession):
     try:
         conversation, history = await chat_service.prepare_chat(

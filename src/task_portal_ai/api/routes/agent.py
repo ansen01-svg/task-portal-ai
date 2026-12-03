@@ -2,7 +2,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from task_portal_ai.api.dependencies import CurrentUser, DbSession
@@ -12,9 +12,11 @@ from task_portal_ai.models import AgentRun
 from task_portal_ai.schemas.agent import AgentApproveRequest, AgentRunCreate, AgentRunResponse
 from task_portal_ai.services import agent as agent_service
 from task_portal_ai.services import kickoff, portal, rebalance
+from task_portal_ai.services.spend import enforce_daily_limit
 
 logger = logging.getLogger(__name__)
 
+DailyLimit = Depends(enforce_daily_limit)
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
@@ -51,7 +53,7 @@ async def _build_job(data: AgentRunCreate, user: PortalUser) -> agent_service.Ag
     return kickoff.build_job(ctx, user.token, data.goal)
 
 
-@router.post("/runs")
+@router.post("/runs", dependencies=[DailyLimit])
 async def start_run(data: AgentRunCreate, user: CurrentUser, db: DbSession):
     """Starts a kickoff plan or a rebalance (leads only). Streams events: run, step…, plan,
     done (or error, done). Reads only; nothing changes until the plan is approved."""

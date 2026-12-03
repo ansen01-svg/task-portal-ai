@@ -154,10 +154,14 @@ async def draft_section(
         records, items, _ = await eligibility.load_company(token, companies[company_id])
 
     title, guidance = SECTIONS[section]
+    # The tender and records are the same for every section, so they go first and are cached:
+    # drafting the next section within a few minutes pays a tenth for them.
+    context = (
+        f"Tender summary:\n{summary}\n\n"
+        f"Company records:\n{records or '(none given: use placeholders for company facts)'}"
+    )
     prompt = (
         f"Write this section: {title}.\n{guidance}\n\n"
-        f"Tender summary:\n{summary}\n\n"
-        f"Company records:\n{records or '(none given: use placeholders for company facts)'}\n\n"
         f"Extra instructions from the person:\n{instructions or '(none)'}"
     )
     out = await llm.generate_structured(
@@ -166,6 +170,7 @@ async def draft_section(
         model=settings.chat_model,
         system=SYSTEM,
         max_tokens=MAX_OUTPUT_TOKENS,
+        context=context,
         usage=usage,
     )
     return DraftResponse(

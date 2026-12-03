@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 
 from pydantic import SecretStr, field_validator
@@ -41,6 +42,11 @@ class Settings(BaseSettings):
     # Reads images and scanned PDFs from project files (small model, like Bobby's transcription)
     vision_model: str = "claude-haiku-5-5"
     max_output_tokens: int = 4096
+
+    # Daily spend caps in USD (0 = no cap). Anthropic's Console only has monthly limits.
+    daily_limit_usd: Decimal = Decimal(20)  # everyone together
+    daily_user_limit_usd: Decimal = Decimal(5)  # one person
+    spend_timezone: str = "Asia/Kolkata"  # where "a day" starts and ends
 
     @field_validator("internal_api_key", "voyage_api_key", mode="before")
     @classmethod

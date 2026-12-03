@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from task_portal_ai.api.dependencies import CurrentUser
 from task_portal_ai.core.config import settings
@@ -10,13 +10,26 @@ from task_portal_ai.schemas.tender import TenderExtractRequest, TenderExtractRes
 from task_portal_ai.services import eligibility as eligibility_service
 from task_portal_ai.services import llm, portal, tender_draft, tender_extract
 from task_portal_ai.services.pricing import calculate_cost
+from task_portal_ai.services.spend import enforce_daily_limit
 
 logger = logging.getLogger(__name__)
 
+
+def _cost(usage: llm.Usage):
+    return calculate_cost(
+        settings.chat_model,
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_write_tokens,
+        usage.cache_read_tokens,
+    )
+
+
+DailyLimit = Depends(enforce_daily_limit)
 router = APIRouter(prefix="/tenders", tags=["tenders"])
 
 
-@router.post("/extract", response_model=TenderExtractResponse)
+@router.post("/extract", response_model=TenderExtractResponse, dependencies=[DailyLimit])
 async def extract(data: TenderExtractRequest, user: CurrentUser):
     """Reads a project's files and returns the tender's key facts for review.
 
@@ -37,7 +50,7 @@ async def extract(data: TenderExtractRequest, user: CurrentUser):
         logger.exception("Tender extract: model failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read the tender") from None
 
-    cost = calculate_cost(settings.chat_model, usage.input_tokens, usage.output_tokens)
+    cost = _cost(usage)
     logger.info("Tender extract: project %s, %s files, cost %s", data.project_id, len(used), cost)
     return TenderExtractResponse(
         details=details,
@@ -47,7 +60,7 @@ async def extract(data: TenderExtractRequest, user: CurrentUser):
     )
 
 
-@router.post("/eligibility", response_model=EligibilityResponse)
+@router.post("/eligibility", response_model=EligibilityResponse, dependencies=[DailyLimit])
 async def eligibility(data: EligibilityRequest, user: CurrentUser):
     """Checks the saved tender's eligibility conditions against the chosen companies.
 
@@ -69,7 +82,7 @@ async def eligibility(data: EligibilityRequest, user: CurrentUser):
         logger.exception("Eligibility: model failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not run the check") from None
 
-    cost = calculate_cost(settings.chat_model, usage.input_tokens, usage.output_tokens)
+    cost = _cost(usage)
     logger.info(
         "Eligibility: project %s, %s companies, cost %s", data.project_id, len(companies), cost
     )
@@ -78,7 +91,7 @@ async def eligibility(data: EligibilityRequest, user: CurrentUser):
     )
 
 
-@router.post("/draft", response_model=DraftResponse)
+@router.post("/draft", response_model=DraftResponse, dependencies=[DailyLimit])
 async def draft(data: DraftRequest, user: CurrentUser):
     """Drafts one section of the bid response for review. Saves nothing.
 
@@ -99,7 +112,7 @@ async def draft(data: DraftRequest, user: CurrentUser):
         logger.exception("Draft: model failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not write the draft") from None
 
-    cost = calculate_cost(settings.chat_model, usage.input_tokens, usage.output_tokens)
+    cost = _cost(usage)
     logger.info("Draft: project %s, %s, cost %s", data.project_id, data.section, cost)
     result.cost_usd = float(cost) if cost is not None else None
     return result
