@@ -92,6 +92,12 @@ class FakePortal:
         self.files: dict[int, tuple[str, bytes]] = {}
         # /internal/files/:id: details of each project file (same ids as `files`)
         self.file_meta: dict[int, dict[str, Any]] = {}
+        # Project 3's saved tender (what GET /projects/3/tender serves; None = not saved)
+        self.tender: dict[str, Any] | None = None
+        # Admin-only company records: companies, and items per company id (files in `files`)
+        self.companies: list[dict[str, Any]] = []
+        self.items: dict[int, list[dict[str, Any]]] = {}
+        self.admins: set[int] = {1}  # users who may call /admin/*
 
     def internal(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-internal-key") != INTERNAL_KEY:
@@ -152,6 +158,11 @@ class FakePortal:
             url = f"https://files.example.com/signed/{file_id}?sig=abc"
             return httpx.Response(200, json={"data": {"url": url}})
 
+        if path == "/projects/3/tender":
+            return httpx.Response(200, json={"status": True, "data": self.tender})
+        if path.startswith("/admin/"):
+            return self.admin(request)
+
         if path == "/auth/account":
             user_id = _user_id(request)
             if user_id in self.deactivated:
@@ -207,6 +218,20 @@ class FakePortal:
         if body is None:
             return httpx.Response(404, json={"status": False, "message": "Not found"})
         return httpx.Response(200, json=body)
+
+    def admin(self, request: httpx.Request) -> httpx.Response:
+        """Companies and their records; admins only (the token's id says who is asking)."""
+        if _user_id(request) not in self.admins:
+            return httpx.Response(403, json={"status": False, "message": "Admins only"})
+        path = request.url.path
+        if path == "/admin/companies":
+            return httpx.Response(200, json={"data": self.companies})
+        if path == "/admin/items":
+            company_id = int(request.url.params["company_id"])
+            return httpx.Response(200, json={"data": self.items.get(company_id, [])})
+        file_id = int(path.split("/")[5])  # /admin/items/:id/files/:fileId/download
+        url = f"https://files.example.com/signed/{file_id}?sig=abc"
+        return httpx.Response(200, json={"data": {"url": url}})
 
     def create_task(self, request: httpx.Request) -> httpx.Response:
         if self.body(request).get("title") in self.fail_titles:
