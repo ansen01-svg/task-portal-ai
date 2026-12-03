@@ -1,13 +1,15 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from task_portal_ai.api.dependencies import CurrentUser, DbSession
 from task_portal_ai.schemas.suggest import DuplicateResults, EpicSuggestion, LabelSuggestions
 from task_portal_ai.services import embeddings, llm, portal, suggest
+from task_portal_ai.services.spend import enforce_daily_limit
 
 logger = logging.getLogger(__name__)
 
+DailyLimit = Depends(enforce_daily_limit)
 router = APIRouter(prefix="/tasks", tags=["suggest"])
 
 
@@ -18,7 +20,9 @@ def _portal_error(exc: portal.PortalError) -> HTTPException:
     return HTTPException(status.HTTP_502_BAD_GATEWAY, "The portal is not reachable")
 
 
-@router.post("/{task_id}/suggest-labels", response_model=LabelSuggestions)
+@router.post(
+    "/{task_id}/suggest-labels", response_model=LabelSuggestions, dependencies=[DailyLimit]
+)
 async def suggest_labels(task_id: int, user: CurrentUser):
     """Labels from the task's team that fit it. Suggests only; applies nothing."""
     try:
@@ -45,7 +49,7 @@ async def find_duplicates(task_id: int, user: CurrentUser, db: DbSession):
     return DuplicateResults(tasks=tasks)  # pyright: ignore[reportArgumentType]
 
 
-@router.post("/{task_id}/suggest-epic", response_model=EpicSuggestion)
+@router.post("/{task_id}/suggest-epic", response_model=EpicSuggestion, dependencies=[DailyLimit])
 async def suggest_epic(task_id: int, user: CurrentUser):
     """The epic of the task's project that fits it, if any. Suggests only; applies nothing."""
     try:

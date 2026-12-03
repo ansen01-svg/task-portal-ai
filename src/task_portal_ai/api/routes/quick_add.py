@@ -3,21 +3,23 @@ from datetime import datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from task_portal_ai.api.dependencies import CurrentUser
 from task_portal_ai.schemas.quick_add import QuickAddResponse
 from task_portal_ai.services import llm, portal
 from task_portal_ai.services import quick_add as quick_add_service
+from task_portal_ai.services.spend import enforce_daily_limit
 
 logger = logging.getLogger(__name__)
 
+DailyLimit = Depends(enforce_daily_limit)
 router = APIRouter(prefix="/quick-add", tags=["quick-add"])
 
 TEXT_MAX = 10_000
 
 
-@router.post("", response_model=QuickAddResponse)
+@router.post("", response_model=QuickAddResponse, dependencies=[DailyLimit])
 async def quick_add(
     user: CurrentUser,
     team_id: Annotated[int, Form()],
