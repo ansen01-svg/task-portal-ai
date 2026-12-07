@@ -10,6 +10,7 @@ from task_portal_ai.api.routes import (
     index,
     mcp_tokens,
     quick_add,
+    rules,
     suggest,
     tenders,
 )
@@ -26,3 +27,4 @@ api_router.include_router(mcp_tokens.router)
 api_router.include_router(agent.router)
 api_router.include_router(suggest.router)
 api_router.include_router(tenders.router)
+api_router.include_router(rules.router)
